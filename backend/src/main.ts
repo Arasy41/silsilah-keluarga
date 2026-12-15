@@ -64,10 +64,14 @@ export async function getServerlessHandler() {
   }
   const app = await createConfiguredApp();
   await app.init();
-  cachedHandler = app.getHttpAdapter().getInstance() as (
-    req: IncomingMessage,
-    res: ServerResponse,
-  ) => void;
+  const expressApp = app.getHttpAdapter().getInstance();
+  expressApp.get('/', (_req: unknown, res: { json: (body: unknown) => void }) => {
+    res.json({ status: 'ok', service: 'SilsilahKu API' });
+  });
+  expressApp.get('/api', (_req: unknown, res: { json: (body: unknown) => void }) => {
+    res.json({ status: 'ok', service: 'SilsilahKu API' });
+  });
+  cachedHandler = expressApp as (req: IncomingMessage, res: ServerResponse) => void;
   return cachedHandler;
 }
 
