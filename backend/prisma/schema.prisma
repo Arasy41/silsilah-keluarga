@@ -1,0 +1,106 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum UnionStatus {
+  MARRIED
+  DIVORCED
+  WIDOWED
+  UNKNOWN
+}
+
+enum ChildRelationType {
+  BIOLOGICAL
+  ADOPTED
+  STEP
+}
+
+enum TreePrivacy {
+  PRIVATE
+  LINK_ONLY
+}
+
+model Tree {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name           String      @db.VarChar(150)
+  description    String?     @db.Text
+  ownerId        String      @map("owner_id") @db.Uuid
+  privacy        TreePrivacy @default(PRIVATE)
+  isDiscoverable Boolean     @default(false) @map("is_discoverable")
+  createdAt      DateTime    @default(now()) @map("created_at")
+
+  persons Person[]
+  unions  Union[]
+
+  @@map("trees")
+}
+
+model Person {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  treeId    String    @map("tree_id") @db.Uuid
+  fullName  String    @map("full_name") @db.VarChar(150)
+  nickname  String?   @db.VarChar(100)
+  gender    Gender
+  birthDate DateTime? @map("birth_date") @db.Date
+  deathDate DateTime? @map("death_date") @db.Date
+  isAlive   Boolean   @default(true) @map("is_alive")
+  photoUrl  String?   @map("photo_url") @db.Text
+  nikHash   String?   @map("nik_hash") @db.VarChar(64)
+  nikLast4  String?   @map("nik_last4") @db.VarChar(4)
+  notes     String?   @db.Text
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  tree            Tree         @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  unionsAsPartner1 Union[]     @relation("UnionPartner1")
+  unionsAsPartner2 Union[]     @relation("UnionPartner2")
+  childOfUnions   UnionChild[]
+
+  @@index([treeId], map: "idx_persons_tree_id")
+  @@index([nikHash], map: "idx_persons_nik_hash")
+  @@map("persons")
+}
+
+model Union {
+  id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  treeId       String      @map("tree_id") @db.Uuid
+  partner1Id   String?     @map("partner1_id") @db.Uuid
+  partner2Id   String?     @map("partner2_id") @db.Uuid
+  status       UnionStatus @default(MARRIED)
+  marriageDate DateTime?   @map("marriage_date") @db.Date
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  tree     Tree         @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  partner1 Person?      @relation("UnionPartner1", fields: [partner1Id], references: [id], onDelete: SetNull)
+  partner2 Person?      @relation("UnionPartner2", fields: [partner2Id], references: [id], onDelete: SetNull)
+  children UnionChild[]
+
+  @@index([treeId], map: "idx_unions_tree_id")
+  @@map("unions")
+}
+
+model UnionChild {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  unionId      String            @map("union_id") @db.Uuid
+  childId      String            @map("child_id") @db.Uuid
+  relationType ChildRelationType @default(BIOLOGICAL) @map("relation_type")
+  birthOrder   Int?              @map("birth_order")
+
+  union Union  @relation(fields: [unionId], references: [id], onDelete: Cascade)
+  child Person @relation(fields: [childId], references: [id], onDelete: Cascade)
+
+  @@unique([unionId, childId])
+  @@map("union_children")
+}

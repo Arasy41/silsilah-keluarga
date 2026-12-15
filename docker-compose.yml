@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: silsilahku-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: silsilahku
+      POSTGRES_PASSWORD: silsilahku_secret
+      POSTGRES_DB: silsilahku
+    ports:
+      - "${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U silsilahku -d silsilahku"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:

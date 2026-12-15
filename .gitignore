@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+.vercel/
+*.log
+.DS_Store
+backend/dist/
+frontend/dist/
+graphify-out/
