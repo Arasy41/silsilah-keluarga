@@ -24,10 +24,17 @@ export class PersonsController {
   create(
     @Param('treeId', new ParseUUIDPipe()) treeId: string,
     @Body() dto: CreatePersonDto,
+    @Query('returnGraph') returnGraph?: string,
     @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.personsService.create(treeId, dto, ownerId, shareToken);
+    return this.personsService.create(
+      treeId,
+      dto,
+      ownerId,
+      shareToken,
+      returnGraph === 'true',
+    );
   }
 
   // Must come before persons/:id to avoid UUID pipe matching "check-nik-match"
@@ -68,19 +75,32 @@ export class PersonsController {
   update(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdatePersonDto,
+    @Query('returnGraph') returnGraph?: string,
     @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.personsService.update(id, dto, ownerId, shareToken);
+    return this.personsService.update(
+      id,
+      dto,
+      ownerId,
+      shareToken,
+      returnGraph === 'true',
+    );
   }
 
   @AllowShareToken()
   @Delete('persons/:id')
   remove(
     @Param('id', new ParseUUIDPipe()) id: string,
+    @Query('returnGraph') returnGraph?: string,
     @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.personsService.remove(id, ownerId, shareToken);
+    return this.personsService.remove(
+      id,
+      ownerId,
+      shareToken,
+      returnGraph === 'true',
+    );
   }
 }

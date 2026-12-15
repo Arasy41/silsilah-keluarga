@@ -6,12 +6,8 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import {
-  serializePerson,
-  serializeTree,
-  serializeUnion,
-  serializeUnionChild,
-} from '../common/serializers';
+import { fetchAuthorizedTreeGraph } from '../common/graph-query';
+import { serializeTree } from '../common/serializers';
 import { assertAccess } from '../common/share-access';
 import { findRelationship } from '../utils/relationship.util';
 import { createDemoTreeForOwner } from './demo-tree.helper';
@@ -22,19 +18,46 @@ import { UpdateTreeDto } from './dto/update-tree.dto';
 export class TreesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(ownerId: string) {
+  async findAll(ownerId: string, includeFirstGraph = false) {
     const trees = await this.prisma.tree.findMany({
       where: { ownerId },
       orderBy: { createdAt: 'asc' },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        ownerId: true,
+        privacy: true,
+        shareToken: true,
+        isDiscoverable: true,
+        createdAt: true,
         _count: { select: { persons: true, unions: true } },
       },
     });
-    return trees.map((t) => ({
+
+    const serialized = trees.map((t) => ({
       ...serializeTree(t),
       person_count: t._count.persons,
       union_count: t._count.unions,
     }));
+
+    if (!includeFirstGraph) {
+      return serialized;
+    }
+
+    const firstGraph =
+      serialized.length > 0
+        ? await fetchAuthorizedTreeGraph(this.prisma, serialized[0].id, {
+            ownerId,
+            treeId: serialized[0].id,
+            requireWrite: false,
+          })
+        : null;
+
+    return {
+      trees: serialized,
+      first_graph: firstGraph,
+    };
   }
 
   async create(dto: CreateTreeDto, ownerId: string) {
@@ -50,17 +73,28 @@ export class TreesService {
     return serializeTree(tree);
   }
 
-  async createDemo(ownerId: string) {
+  async createDemo(ownerId: string, returnGraph = false) {
     const tree = await this.prisma.$transaction((tx) => createDemoTreeForOwner(tx, ownerId));
-    return {
+    const base = {
       ...serializeTree(tree),
       person_count: 10,
       union_count: 3,
     };
+    if (!returnGraph) {
+      return base;
+    }
+    const graph = await fetchAuthorizedTreeGraph(this.prisma, tree.id);
+    return {
+      ...base,
+      graph,
+    };
   }
 
   async findByShareToken(shareToken: string) {
-    const tree = await this.prisma.tree.findUnique({ where: { shareToken } });
+    const tree = await this.prisma.tree.findUnique({
+      where: { shareToken },
+      select: { id: true, privacy: true },
+    });
     if (!tree) {
       throw new NotFoundException('Tautan silsilah tidak ditemukan atau sudah tidak berlaku.');
     }
@@ -70,7 +104,7 @@ export class TreesService {
       );
     }
 
-    const graph = await this.getGraph(tree.id, undefined, shareToken);
+    const graph = await fetchAuthorizedTreeGraph(this.prisma, tree.id);
     return {
       ...graph,
       access_mode: tree.privacy === 'LINK_EDIT' ? ('EDIT' as const) : ('VIEW' as const),
@@ -127,38 +161,12 @@ export class TreesService {
   }
 
   async getGraph(treeId: string, ownerId?: string, shareToken?: string) {
-    await assertAccess(this.prisma, { ownerId, shareToken, treeId, requireWrite: false });
-    const tree = await this.prisma.tree.findUnique({ where: { id: treeId } });
-    if (!tree) {
-      throw new NotFoundException(`Pohon keluarga dengan ID ${treeId} tidak ditemukan.`);
-    }
-
-    const [persons, unions] = await Promise.all([
-      this.prisma.person.findMany({
-        where: { treeId },
-        orderBy: [{ birthDate: 'asc' }, { createdAt: 'asc' }],
-      }),
-      this.prisma.union.findMany({
-        where: { treeId },
-        orderBy: { createdAt: 'asc' },
-      }),
-    ]);
-
-    const unionIds = unions.map((u) => u.id);
-    const unionChildren =
-      unionIds.length > 0
-        ? await this.prisma.unionChild.findMany({
-            where: { unionId: { in: unionIds } },
-            orderBy: [{ birthOrder: 'asc' }, { id: 'asc' }],
-          })
-        : [];
-
-    return {
-      tree: serializeTree(tree),
-      persons: persons.map(serializePerson),
-      unions: unions.map(serializeUnion),
-      union_children: unionChildren.map(serializeUnionChild),
-    };
+    return fetchAuthorizedTreeGraph(this.prisma, treeId, {
+      ownerId,
+      shareToken,
+      treeId,
+      requireWrite: false,
+    });
   }
 
   async getRelationship(
@@ -168,21 +176,25 @@ export class TreesService {
     ownerId?: string,
     shareToken?: string,
   ) {
-    await assertAccess(this.prisma, { ownerId, shareToken, treeId, requireWrite: false });
     if (!personAId || !personBId) {
       throw new BadRequestException('Parameter query personA dan personB wajib diisi.');
     }
 
-    const [persons, unions] = await Promise.all([
-      this.prisma.person.findMany({ where: { treeId } }),
-      this.prisma.union.findMany({ where: { treeId } }),
+    const [, persons, unions, unionChildren] = await Promise.all([
+      assertAccess(this.prisma, { ownerId, shareToken, treeId, requireWrite: false }),
+      this.prisma.person.findMany({
+        where: { treeId },
+        select: { id: true, fullName: true, gender: true, birthDate: true },
+      }),
+      this.prisma.union.findMany({
+        where: { treeId },
+        select: { id: true, partner1Id: true, partner2Id: true, status: true },
+      }),
+      this.prisma.unionChild.findMany({
+        where: { union: { treeId } },
+        select: { unionId: true, childId: true, relationType: true },
+      }),
     ]);
-
-    const unionIds = unions.map((u) => u.id);
-    const unionChildren =
-      unionIds.length > 0
-        ? await this.prisma.unionChild.findMany({ where: { unionId: { in: unionIds } } })
-        : [];
 
     const hasA = persons.some((p) => p.id === personAId);
     const hasB = persons.some((p) => p.id === personBId);
@@ -190,26 +202,6 @@ export class TreesService {
       throw new NotFoundException('Salah satu atau kedua individu tidak ditemukan di pohon ini.');
     }
 
-    return findRelationship(
-      persons.map((p) => ({
-        id: p.id,
-        fullName: p.fullName,
-        gender: p.gender,
-        birthDate: p.birthDate,
-      })),
-      unions.map((u) => ({
-        id: u.id,
-        partner1Id: u.partner1Id,
-        partner2Id: u.partner2Id,
-        status: u.status,
-      })),
-      unionChildren.map((uc) => ({
-        unionId: uc.unionId,
-        childId: uc.childId,
-        relationType: uc.relationType,
-      })),
-      personAId,
-      personBId,
-    );
+    return findRelationship(persons, unions, unionChildren, personAId, personBId);
   }
 }

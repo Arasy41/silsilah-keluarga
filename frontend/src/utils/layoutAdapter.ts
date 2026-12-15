@@ -56,7 +56,6 @@ function buildRelativesTreeInput(graph: GraphResponse): RelNode[] {
 
   const unionById = new Map(graph.unions.map((u) => [u.id, u]));
 
-  // Add spouse relations (symmetric)
   for (const u of graph.unions) {
     if (u.partner1_id && u.partner2_id) {
       const n1 = nodeMap.get(u.partner1_id);
@@ -69,7 +68,6 @@ function buildRelativesTreeInput(graph: GraphResponse): RelNode[] {
     }
   }
 
-  // Add parent-child relations (symmetric)
   const childrenByParent = new Map<string, string[]>();
 
   for (const uc of graph.union_children) {
@@ -101,7 +99,6 @@ function buildRelativesTreeInput(graph: GraphResponse): RelNode[] {
     }
   }
 
-  // Add sibling relations (symmetric)
   for (const childIds of childrenByParent.values()) {
     for (let i = 0; i < childIds.length; i++) {
       for (let j = i + 1; j < childIds.length; j++) {
@@ -122,7 +119,6 @@ function pickDefaultRootId(persons: Person[], relNodes: RelNode[]): string | nul
   if (persons.length === 0) return null;
   const relById = new Map(relNodes.map((n) => [n.id, n]));
 
-  // Prefer top-generation ancestors (no parents) sorted by earliest birth date
   const roots = persons.filter((p) => (relById.get(p.id)?.parents.length ?? 0) === 0);
   const candidates = roots.length > 0 ? roots : persons;
 
@@ -166,9 +162,13 @@ function getPartnerEdgeStyle(status: UnionStatus) {
   }
 }
 
-export function buildFamilyFlowLayout(
+/**
+ * Expensive coordinate layout pass using relatives-tree.
+ * Should only be memoized against [graph, focusPersonId].
+ */
+export function buildBaseFamilyLayout(
   graph: GraphResponse,
-  options: LayoutOptions = {},
+  focusPersonId?: string | null,
 ): { nodes: AppFlowNode[]; edges: Edge[]; effectiveRootId: string | null } {
   const { persons, unions, union_children } = graph;
   if (persons.length === 0) {
@@ -179,8 +179,8 @@ export function buildFamilyFlowLayout(
   const personById = new Map(persons.map((p) => [p.id, p]));
 
   const effectiveRootId =
-    options.focusPersonId && personById.has(options.focusPersonId)
-      ? options.focusPersonId
+    focusPersonId && personById.has(focusPersonId)
+      ? focusPersonId
       : pickDefaultRootId(persons, relNodes);
 
   const positions = new Map<string, { x: number; y: number }>();
@@ -223,14 +223,12 @@ export function buildFamilyFlowLayout(
     layoutComponent(effectiveRootId);
   }
 
-  // Layout any disconnected components cleanly to the right
   for (const p of persons) {
     if (!positions.has(p.id)) {
       layoutComponent(p.id);
     }
   }
 
-  // Final safety fallback if any person still unplaced
   let fallbackIndex = 0;
   for (const p of persons) {
     if (!positions.has(p.id)) {
@@ -244,7 +242,6 @@ export function buildFamilyFlowLayout(
 
   const flowNodes: AppFlowNode[] = [];
   const flowEdges: Edge[] = [];
-  const highlighted = options.highlightedPersonIds ?? new Set<string>();
 
   for (const person of persons) {
     const pos = positions.get(person.id) ?? { x: 0, y: 0 };
@@ -255,15 +252,14 @@ export function buildFamilyFlowLayout(
       draggable: false,
       data: {
         person,
-        isSelected: options.selectedPersonId === person.id,
-        isHighlighted: highlighted.has(person.id),
-        isRootFocus: options.focusPersonId === person.id,
-        collaborator: options.collaboratorByPersonId?.get(person.id) ?? null,
+        isSelected: false,
+        isHighlighted: false,
+        isRootFocus: focusPersonId === person.id,
+        collaborator: null,
       },
     });
   }
 
-  // Build union junction nodes + partner edges + parent->child edges
   const childrenByUnion = new Map<string, typeof union_children>();
   for (const uc of union_children) {
     const list = childrenByUnion.get(uc.union_id) ?? [];
@@ -342,7 +338,6 @@ export function buildFamilyFlowLayout(
         });
       }
     } else {
-      // Single-partner union
       const singleParentId = union.partner1_id ?? union.partner2_id;
       if (!singleParentId || !positions.has(singleParentId)) continue;
 
@@ -367,4 +362,52 @@ export function buildFamilyFlowLayout(
   }
 
   return { nodes: flowNodes, edges: flowEdges, effectiveRootId };
+}
+
+/**
+ * Lightweight O(N) UI-state overlay on pre-computed layout nodes.
+ */
+export function applyFlowNodeStates(
+  baseNodes: AppFlowNode[],
+  options: Omit<LayoutOptions, 'focusPersonId'> = {},
+): AppFlowNode[] {
+  const highlighted = options.highlightedPersonIds ?? new Set<string>();
+  const collabMap = options.collaboratorByPersonId;
+
+  return baseNodes.map((node) => {
+    if (node.type !== 'person') return node;
+    const isSelected = options.selectedPersonId === node.id;
+    const isHighlighted = highlighted.has(node.id);
+    const collaborator = collabMap?.get(node.id) ?? null;
+
+    if (
+      node.data.isSelected === isSelected &&
+      node.data.isHighlighted === isHighlighted &&
+      node.data.collaborator === collaborator
+    ) {
+      return node;
+    }
+
+    return {
+      ...node,
+      data: {
+        ...node.data,
+        isSelected,
+        isHighlighted,
+        collaborator,
+      },
+    };
+  });
+}
+
+export function buildFamilyFlowLayout(
+  graph: GraphResponse,
+  options: LayoutOptions = {},
+): { nodes: AppFlowNode[]; edges: Edge[]; effectiveRootId: string | null } {
+  const base = buildBaseFamilyLayout(graph, options.focusPersonId);
+  return {
+    nodes: applyFlowNodeStates(base.nodes, options),
+    edges: base.edges,
+    effectiveRootId: base.effectiveRootId,
+  };
 }

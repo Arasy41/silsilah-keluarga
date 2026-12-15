@@ -110,9 +110,9 @@ describe('SilsilahKu API Integration (e2e)', () => {
       .expect(403);
   });
 
-  it('POST /api/trees/demo creates a 3-generation demo tree for ownerB', async () => {
+  it('POST /api/trees/demo creates a 3-generation demo tree for ownerB and supports returnGraph=true & includeFirstGraph=true', async () => {
     const res = await request(app.getHttpServer())
-      .post('/api/trees/demo')
+      .post('/api/trees/demo?returnGraph=true')
       .set('x-owner-id', ownerB)
       .expect(201);
 
@@ -120,14 +120,18 @@ describe('SilsilahKu API Integration (e2e)', () => {
     expect(res.body.owner_id).toBe(ownerB);
     expect(res.body.person_count).toBe(10);
     expect(res.body.union_count).toBe(3);
+    expect(res.body.graph).toBeDefined();
+    expect(res.body.graph.persons).toHaveLength(10);
+    expect(res.body.graph.unions).toHaveLength(3);
     demoTreeId = res.body.id;
 
-    const graphRes = await request(app.getHttpServer())
-      .get(`/api/trees/${demoTreeId}/graph`)
+    const initialLoadRes = await request(app.getHttpServer())
+      .get('/api/trees?includeFirstGraph=true')
       .set('x-owner-id', ownerB)
       .expect(200);
-    expect(graphRes.body.persons).toHaveLength(10);
-    expect(graphRes.body.unions).toHaveLength(3);
+    expect(initialLoadRes.body.trees).toHaveLength(1);
+    expect(initialLoadRes.body.first_graph.persons).toHaveLength(10);
+    expect(initialLoadRes.body.first_graph.unions).toHaveLength(3);
   });
 
   it('POST /api/trees/:treeId/persons creates person with NIK auto-fill & hashing without leaking raw NIK', async () => {

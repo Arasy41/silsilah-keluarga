@@ -24,8 +24,11 @@ export class TreesController {
   constructor(private readonly treesService: TreesService) {}
 
   @Get()
-  findAll(@OwnerId() ownerId: string) {
-    return this.treesService.findAll(ownerId);
+  findAll(
+    @OwnerId() ownerId: string,
+    @Query('includeFirstGraph') includeFirstGraph?: string,
+  ) {
+    return this.treesService.findAll(ownerId, includeFirstGraph === 'true');
   }
 
   @Post()
@@ -34,8 +37,11 @@ export class TreesController {
   }
 
   @Post('demo')
-  createDemo(@OwnerId() ownerId: string) {
-    return this.treesService.createDemo(ownerId);
+  createDemo(
+    @OwnerId() ownerId: string,
+    @Query('returnGraph') returnGraph?: string,
+  ) {
+    return this.treesService.createDemo(ownerId, returnGraph === 'true');
   }
 
   @PublicShare()

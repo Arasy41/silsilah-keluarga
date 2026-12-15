@@ -35,7 +35,10 @@ interface PersonDrawerProps {
   onClose: () => void;
   onChangeMode: (mode: DrawerMode) => void;
   onSetFocusPerson: (personId: string | null) => void;
-  onMutated: (selectPersonId?: string, actionLabel?: string) => Promise<void>;
+  onSavePerson: (personId: string, payload: UpdatePersonPayload) => Promise<void>;
+  onCreatePerson: (treeId: string, payload: CreatePersonPayload) => Promise<void>;
+  onDeletePerson: (person: Person) => Promise<void>;
+  onUpdateUnionStatus: (unionId: string, nextStatus: UnionStatus) => Promise<void>;
 }
 
 export function PersonDrawer({
@@ -48,7 +51,10 @@ export function PersonDrawer({
   onClose,
   onChangeMode,
   onSetFocusPerson,
-  onMutated,
+  onSavePerson,
+  onCreatePerson,
+  onDeletePerson,
+  onUpdateUnionStatus,
 }: PersonDrawerProps) {
   const [fullName, setFullName] = useState('');
   const [nickname, setNickname] = useState('');
@@ -185,8 +191,7 @@ export function PersonDrawer({
           notes: notes.trim() || null,
           ...(nikInput.trim() ? { nik: nikInput.trim() } : {}),
         };
-        await api.updatePerson(selectedPerson.id, payload);
-        await onMutated(selectedPerson.id, `memperbarui data ${fullName.trim()}`);
+        await onSavePerson(selectedPerson.id, payload);
       } else {
         const payload: CreatePersonPayload = {
           full_name: fullName.trim(),
@@ -215,9 +220,8 @@ export function PersonDrawer({
           payload.parent_of_person_id = selectedPerson.id;
         }
 
-        const created = await api.createPerson(graph.tree.id, payload);
+        await onCreatePerson(graph.tree.id, payload);
         onChangeMode('DETAIL');
-        await onMutated(created.id, `menambahkan ${fullName.trim()}`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan data.');
@@ -240,25 +244,15 @@ export function PersonDrawer({
 
   const handleConfirmDelete = async () => {
     if (!selectedPerson) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      await api.deletePerson(selectedPerson.id);
-      setConfirmingDelete(false);
-      onClose();
-      await onMutated(undefined, `menghapus ${selectedPerson.full_name}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menghapus individu.');
-    } finally {
-      setSubmitting(false);
-    }
+    setConfirmingDelete(false);
+    onClose();
+    await onDeletePerson(selectedPerson);
   };
 
   const handleUnionStatusChange = async (unionId: string, nextStatus: UnionStatus) => {
     setError(null);
     try {
-      await api.updateUnion(unionId, { status: nextStatus });
-      await onMutated(selectedPerson?.id, 'memperbarui status pernikahan');
+      await onUpdateUnionStatus(unionId, nextStatus);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memperbarui status pernikahan.');
     }

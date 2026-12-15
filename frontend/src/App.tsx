@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   Controls,
@@ -10,9 +10,8 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from '@xyflow/react';
-import { toPng } from 'html-to-image';
-import { KeyRound, Lock, Maximize2, Minus, Plus, RefreshCw, X } from 'lucide-react';
-import { api, setApiShareToken } from './services/api';
+import { KeyRound, Lock, Maximize2, Minus, Plus, X } from 'lucide-react';
+import { api, CreatePersonPayload, setApiShareToken, UpdatePersonPayload } from './services/api';
 import {
   dismissSessionBanner,
   getOrCreateOwnerId,
@@ -22,15 +21,26 @@ import {
   setOwnerId as persistOwnerId,
 } from './lib/session';
 import {
+  getCachedGraph,
+  getCachedShareGraph,
+  getCachedTrees,
+  setCachedGraph,
+  setCachedShareGraph,
+  setCachedTrees,
+} from './lib/cache';
+import {
   CollaboratorPresence,
   DrawerMode,
   FamilyTree,
   GraphResponse,
+  Person,
   TreePrivacy,
+  UnionStatus,
 } from './types/family';
 import {
   AppFlowNode,
-  buildFamilyFlowLayout,
+  applyFlowNodeStates,
+  buildBaseFamilyLayout,
   CARD_HEIGHT,
   CARD_WIDTH,
 } from './utils/layoutAdapter';
@@ -39,13 +49,25 @@ import { PersonNode } from './components/PersonNode';
 import { UnionNode } from './components/UnionNode';
 import { TopToolbar } from './components/TopToolbar';
 import { PersonDrawer } from './components/PersonDrawer';
-import { RelationshipModal } from './components/RelationshipModal';
-import { CreateTreeModal } from './components/CreateTreeModal';
-import { ShareModal } from './components/ShareModal';
-import { SessionKeyModal } from './components/SessionKeyModal';
-import { TreeSettingsModal } from './components/TreeSettingsModal';
 import { EmptyTreeState } from './components/EmptyTreeState';
 import { WorkspaceEmptyState } from './components/WorkspaceEmptyState';
+import { CanvasSkeleton } from './components/CanvasSkeleton';
+
+const RelationshipModal = lazy(() =>
+  import('./components/RelationshipModal').then((m) => ({ default: m.RelationshipModal })),
+);
+const CreateTreeModal = lazy(() =>
+  import('./components/CreateTreeModal').then((m) => ({ default: m.CreateTreeModal })),
+);
+const ShareModal = lazy(() =>
+  import('./components/ShareModal').then((m) => ({ default: m.ShareModal })),
+);
+const SessionKeyModal = lazy(() =>
+  import('./components/SessionKeyModal').then((m) => ({ default: m.SessionKeyModal })),
+);
+const TreeSettingsModal = lazy(() =>
+  import('./components/TreeSettingsModal').then((m) => ({ default: m.TreeSettingsModal })),
+);
 
 const nodeTypes = {
   person: PersonNode,
@@ -70,11 +92,51 @@ function FamilyCanvasApp() {
   const [sessionBackedUp, setSessionBackedUp] = useState<boolean>(() => isSessionKeyBackedUp());
   const [bannerDismissed, setBannerDismissed] = useState<boolean>(() => isSessionBannerDismissed());
 
-  const [trees, setTrees] = useState<FamilyTree[]>([]);
-  const [activeTreeId, setActiveTreeId] = useState<string | null>(null);
-  const [graph, setGraph] = useState<GraphResponse | null>(null);
-  const [shareAccessMode, setShareAccessMode] = useState<'VIEW' | 'EDIT'>('EDIT');
-  const [loading, setLoading] = useState(true);
+  const initialCache = useMemo(() => {
+    if (shareToken) {
+      const cachedShare = getCachedShareGraph(shareToken);
+      if (cachedShare) {
+        return {
+          trees: [] as FamilyTree[],
+          activeTreeId: cachedShare.tree.id,
+          graph: {
+            tree: cachedShare.tree,
+            persons: cachedShare.persons,
+            unions: cachedShare.unions,
+            union_children: cachedShare.union_children,
+          } as GraphResponse,
+          shareAccessMode: cachedShare.access_mode,
+          hasReadyCache: true,
+        };
+      }
+      return {
+        trees: [] as FamilyTree[],
+        activeTreeId: null,
+        graph: null,
+        shareAccessMode: 'EDIT' as const,
+        hasReadyCache: false,
+      };
+    }
+
+    const cachedTrees = getCachedTrees(ownerId);
+    const firstId = cachedTrees?.[0]?.id ?? null;
+    const cachedGraph = firstId ? getCachedGraph(ownerId, firstId) : null;
+    return {
+      trees: cachedTrees ?? [],
+      activeTreeId: firstId,
+      graph: cachedGraph,
+      shareAccessMode: 'EDIT' as const,
+      hasReadyCache: Boolean(cachedTrees && (cachedTrees.length === 0 || cachedGraph)),
+    };
+  }, [shareToken, ownerId]);
+
+  const [trees, setTrees] = useState<FamilyTree[]>(initialCache.trees);
+  const [activeTreeId, setActiveTreeId] = useState<string | null>(initialCache.activeTreeId);
+  const [graph, setGraph] = useState<GraphResponse | null>(initialCache.graph);
+  const [shareAccessMode, setShareAccessMode] = useState<'VIEW' | 'EDIT'>(
+    initialCache.shareAccessMode,
+  );
+  const [loading, setLoading] = useState(!initialCache.hasReadyCache);
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,64 +168,112 @@ function FamilyCanvasApp() {
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3200);
   }, []);
 
-  const loadTrees = useCallback(async (preferredId?: string) => {
-    const list = await api.listTrees();
-    setTrees(list);
-    if (preferredId && list.some((t) => t.id === preferredId)) {
-      setActiveTreeId(preferredId);
-    } else if (list.length > 0) {
-      setActiveTreeId((prev) => (prev && list.some((t) => t.id === prev) ? prev : list[0].id));
-    } else {
-      setActiveTreeId(null);
-      setGraph(null);
-    }
-    return list;
-  }, []);
+  const syncGraphCache = useCallback(
+    (nextGraph: GraphResponse | null) => {
+      setGraph(nextGraph);
+      if (!nextGraph) return;
+      if (shareToken) {
+        setCachedShareGraph(shareToken, {
+          ...nextGraph,
+          access_mode: shareAccessMode,
+        });
+      } else {
+        setCachedGraph(ownerId, nextGraph.tree.id, nextGraph);
+      }
+    },
+    [ownerId, shareToken, shareAccessMode],
+  );
 
-  const loadGraph = useCallback(async (treeId: string, shouldFit = false) => {
-    setError(null);
-    const data = await api.getGraph(treeId);
-    setGraph(data);
-    if (shouldFit) {
-      const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
-      setTimeout(() => {
-        reactFlowRef.current.fitView({ padding: pad, duration: 400 });
-      }, 120);
-    }
-    return data;
-  }, []);
+  const loadTrees = useCallback(
+    async (preferredId?: string) => {
+      const list = await api.listTrees();
+      setTrees(list);
+      setCachedTrees(ownerId, list);
+      if (preferredId && list.some((t) => t.id === preferredId)) {
+        setActiveTreeId(preferredId);
+      } else if (list.length > 0) {
+        setActiveTreeId((prev) => (prev && list.some((t) => t.id === prev) ? prev : list[0].id));
+      } else {
+        setActiveTreeId(null);
+        setGraph(null);
+      }
+      return list;
+    },
+    [ownerId],
+  );
 
-  // Initial load (supports both isolated workspace mode and /share/:token mode without login)
+  const loadGraph = useCallback(
+    async (treeId: string, shouldFit = false) => {
+      setError(null);
+      const data = await api.getGraph(treeId);
+      setGraph(data);
+      setCachedGraph(ownerId, treeId, data);
+      if (shouldFit) {
+        const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
+        setTimeout(() => {
+          reactFlowRef.current.fitView({ padding: pad, duration: 400 });
+        }, 120);
+      }
+      return data;
+    },
+    [ownerId],
+  );
+
+  // Initial load with SWR cache + single-request bootstrap
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        setLoading(true);
+        if (!initialCache.hasReadyCache) {
+          setLoading(true);
+        }
         if (shareToken) {
           setApiShareToken(shareToken);
           const shared = await api.getShareGraph(shareToken);
           if (!mounted) return;
           setShareAccessMode(shared.access_mode);
           setActiveTreeId(shared.tree.id);
-          setGraph({
+          const nextGraph: GraphResponse = {
             tree: shared.tree,
             persons: shared.persons,
             unions: shared.unions,
             union_children: shared.union_children,
-          });
-          const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
-          setTimeout(() => {
-            reactFlowRef.current.fitView({ padding: pad, duration: 400 });
-          }, 120);
+          };
+          setGraph(nextGraph);
+          setCachedShareGraph(shareToken, shared);
+          if (!initialCache.hasReadyCache) {
+            const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
+            setTimeout(() => {
+              reactFlowRef.current.fitView({ padding: pad, duration: 400 });
+            }, 120);
+          }
         } else {
           setApiShareToken(null);
-          const list = await loadTrees();
-          if (mounted && list.length > 0) {
-            await loadGraph(list[0].id, true);
+          const { trees: list, first_graph } = await api.listTreesWithFirstGraph();
+          if (!mounted) return;
+          setTrees(list);
+          setCachedTrees(ownerId, list);
+          if (list.length > 0) {
+            setActiveTreeId(list[0].id);
+            if (first_graph) {
+              setGraph(first_graph);
+              setCachedGraph(ownerId, list[0].id, first_graph);
+            } else {
+              await loadGraph(list[0].id, !initialCache.hasReadyCache);
+            }
+            if (!initialCache.hasReadyCache) {
+              const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
+              setTimeout(() => {
+                reactFlowRef.current.fitView({ padding: pad, duration: 400 });
+              }, 120);
+            }
+          } else {
+            setActiveTreeId(null);
+            setGraph(null);
           }
         }
       } catch (err) {
-        if (mounted) {
+        if (mounted && !initialCache.hasReadyCache) {
           setError(err instanceof Error ? err.message : 'Gagal memuat data silsilah.');
         }
       } finally {
@@ -173,7 +283,8 @@ function FamilyCanvasApp() {
     return () => {
       mounted = false;
     };
-  }, [shareToken, loadTrees, loadGraph]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shareToken]);
 
   const handleRemoteGraphUpdate = useCallback(
     async (actorName: string, action: string) => {
@@ -252,11 +363,20 @@ function FamilyCanvasApp() {
     setDrawerOpen(false);
     setFocusPersonId(null);
     setHighlightedPersonIds(new Set());
-    try {
+    const cached = getCachedGraph(ownerId, treeId);
+    if (cached) {
+      setGraph(cached);
+      const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
+      setTimeout(() => reactFlowRef.current.fitView({ padding: pad, duration: 300 }), 60);
+    } else {
       setLoading(true);
-      await loadGraph(treeId, true);
+    }
+    try {
+      await loadGraph(treeId, !cached);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memuat pohon keluarga.');
+      if (!cached) {
+        setError(err instanceof Error ? err.message : 'Gagal memuat pohon keluarga.');
+      }
     } finally {
       setLoading(false);
     }
@@ -266,9 +386,18 @@ function FamilyCanvasApp() {
     setLoadingDemo(true);
     setError(null);
     try {
-      const created = await api.createDemoTree();
-      await loadTrees(created.id);
-      await loadGraph(created.id, true);
+      const created = await api.createDemoTree(true);
+      const nextTrees = [created, ...trees.filter((t) => t.id !== created.id)];
+      setTrees(nextTrees);
+      setCachedTrees(ownerId, nextTrees);
+      setActiveTreeId(created.id);
+      if (created.graph) {
+        syncGraphCache(created.graph);
+        const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
+        setTimeout(() => reactFlowRef.current.fitView({ padding: pad, duration: 400 }), 120);
+      } else {
+        await loadGraph(created.id, true);
+      }
       showToast('Contoh silsilah 3 generasi berhasil dimuat.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat contoh silsilah.');
@@ -286,13 +415,34 @@ function FamilyCanvasApp() {
     setFocusPersonId(null);
     setHighlightedPersonIds(new Set());
 
-    setLoading(true);
+    const cached = getCachedTrees(saved);
+    if (cached && cached.length > 0) {
+      const cachedFirst = getCachedGraph(saved, cached[0].id);
+      if (cachedFirst) {
+        setTrees(cached);
+        setActiveTreeId(cached[0].id);
+        setGraph(cachedFirst);
+      }
+    } else {
+      setLoading(true);
+    }
     try {
-      const list = await loadTrees();
+      const { trees: list, first_graph } = await api.listTreesWithFirstGraph();
+      setTrees(list);
+      setCachedTrees(saved, list);
       if (list.length > 0) {
-        await loadGraph(list[0].id, true);
+        setActiveTreeId(list[0].id);
+        if (first_graph) {
+          setGraph(first_graph);
+          setCachedGraph(saved, list[0].id, first_graph);
+        } else {
+          await loadGraph(list[0].id, true);
+        }
+        const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
+        setTimeout(() => reactFlowRef.current.fitView({ padding: pad, duration: 400 }), 120);
         showToast(`Sesi dipulihkan: ${list.length} silsilah ditemukan.`);
       } else {
+        setActiveTreeId(null);
         setGraph(null);
         showToast('Sesi dipindahkan. Workspace untuk kunci ini masih kosong.');
       }
@@ -311,15 +461,22 @@ function FamilyCanvasApp() {
     return map;
   }, [collaborators]);
 
-  const { nodes, edges } = useMemo<{ nodes: AppFlowNode[]; edges: Edge[] }>(() => {
+  const baseLayout = useMemo<{ nodes: AppFlowNode[]; edges: Edge[] }>(() => {
     if (!graph) return { nodes: [], edges: [] };
-    return buildFamilyFlowLayout(graph, {
-      focusPersonId,
+    const { nodes: layoutNodes, edges: layoutEdges } = buildBaseFamilyLayout(graph, focusPersonId);
+    return { nodes: layoutNodes, edges: layoutEdges };
+  }, [graph, focusPersonId]);
+
+  const nodes = useMemo<AppFlowNode[]>(() => {
+    if (baseLayout.nodes.length === 0) return [];
+    return applyFlowNodeStates(baseLayout.nodes, {
       selectedPersonId,
       highlightedPersonIds,
       collaboratorByPersonId,
     });
-  }, [graph, focusPersonId, selectedPersonId, highlightedPersonIds, collaboratorByPersonId]);
+  }, [baseLayout.nodes, selectedPersonId, highlightedPersonIds, collaboratorByPersonId]);
+
+  const edges = baseLayout.edges;
 
   const selectedPerson = useMemo(
     () => graph?.persons.find((p) => p.id === selectedPersonId) ?? null,
@@ -356,30 +513,185 @@ function FamilyCanvasApp() {
     [nodes],
   );
 
-  const handleMutated = useCallback(
-    async (nextSelectedPersonId?: string, actionLabel = 'memperbarui bagan') => {
-      if (!activeTreeId) return;
-      await loadGraph(activeTreeId, true);
-      if (!isShareMode) {
-        await loadTrees(activeTreeId);
+  const handleSavePerson = useCallback(
+    async (personId: string, payload: UpdatePersonPayload) => {
+      if (!graph) return;
+      const prevGraph = graph;
+      const nextGraph: GraphResponse = {
+        ...graph,
+        persons: graph.persons.map((p) =>
+          p.id !== personId
+            ? p
+            : {
+                ...p,
+                full_name: payload.full_name ?? p.full_name,
+                nickname: payload.nickname !== undefined ? payload.nickname : p.nickname,
+                gender: payload.gender ?? p.gender,
+                birth_date: payload.birth_date !== undefined ? payload.birth_date : p.birth_date,
+                death_date: payload.death_date !== undefined ? payload.death_date : p.death_date,
+                is_alive: payload.is_alive ?? p.is_alive,
+                notes: payload.notes !== undefined ? payload.notes : p.notes,
+                has_nik: payload.nik ? true : p.has_nik,
+                nik_last4: payload.nik ? payload.nik.slice(-4) : p.nik_last4,
+                updated_at: new Date().toISOString(),
+              },
+        ),
+      };
+
+      syncGraphCache(nextGraph);
+      setDrawerOpen(false);
+      showToast('Perubahan anggota disimpan.');
+
+      try {
+        const updated = await api.updatePerson(personId, payload);
+        setGraph((curr) => {
+          if (!curr) return curr;
+          const synced: GraphResponse = {
+            ...curr,
+            persons: curr.persons.map((p) => (p.id === personId ? updated : p)),
+          };
+          if (shareToken) {
+            setCachedShareGraph(shareToken, { ...synced, access_mode: shareAccessMode });
+          } else {
+            setCachedGraph(ownerId, synced.tree.id, synced);
+          }
+          return synced;
+        });
+        broadcastGraphUpdate(`memperbarui data ${payload.full_name ?? 'anggota'}`);
+      } catch (err) {
+        syncGraphCache(prevGraph);
+        showToast(
+          `${err instanceof Error ? err.message : 'Gagal menyimpan data.'} Perubahan dikembalikan.`,
+        );
       }
-      if (nextSelectedPersonId) {
-        setSelectedPersonId(nextSelectedPersonId);
-        setDrawerMode('DETAIL');
-        setDrawerOpen(true);
-      } else {
-        setSelectedPersonId(null);
-      }
-      broadcastGraphUpdate(actionLabel);
-      showToast('Bagan silsilah diperbarui dan ditata ulang.');
     },
-    [activeTreeId, isShareMode, loadGraph, loadTrees, broadcastGraphUpdate, showToast],
+    [graph, ownerId, shareToken, shareAccessMode, syncGraphCache, broadcastGraphUpdate, showToast],
+  );
+
+  const handleCreatePerson = useCallback(
+    async (treeId: string, payload: CreatePersonPayload) => {
+      const created = await api.createPerson(treeId, payload, true);
+      if (created.graph) {
+        syncGraphCache(created.graph);
+      } else {
+        await loadGraph(treeId, false);
+      }
+      if (!isShareMode) {
+        setTrees((prev) => {
+          const next = prev.map((t) =>
+            t.id === treeId ? { ...t, person_count: (t.person_count ?? 0) + 1 } : t,
+          );
+          setCachedTrees(ownerId, next);
+          return next;
+        });
+      }
+      setSelectedPersonId(created.id);
+      setDrawerMode('DETAIL');
+      setDrawerOpen(true);
+      const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
+      setTimeout(() => reactFlowRef.current.fitView({ padding: pad, duration: 350 }), 90);
+      broadcastGraphUpdate(`menambahkan ${payload.full_name}`);
+      showToast(`${payload.full_name} berhasil ditambahkan.`);
+    },
+    [ownerId, isShareMode, syncGraphCache, loadGraph, broadcastGraphUpdate, showToast],
+  );
+
+  const handleDeletePerson = useCallback(
+    async (person: Person) => {
+      if (!graph) return;
+      const prevGraph = graph;
+      const nextUnions = [];
+      const removedUnionIds = new Set<string>();
+      for (const u of graph.unions) {
+        const otherPartnerExists =
+          (u.partner1_id && u.partner1_id !== person.id) ||
+          (u.partner2_id && u.partner2_id !== person.id);
+        if (!otherPartnerExists) {
+          removedUnionIds.add(u.id);
+        } else {
+          nextUnions.push({
+            ...u,
+            partner1_id: u.partner1_id === person.id ? null : u.partner1_id,
+            partner2_id: u.partner2_id === person.id ? null : u.partner2_id,
+          });
+        }
+      }
+
+      const nextGraph: GraphResponse = {
+        ...graph,
+        persons: graph.persons.filter((p) => p.id !== person.id),
+        unions: nextUnions,
+        union_children: graph.union_children.filter(
+          (uc) => uc.child_id !== person.id && !removedUnionIds.has(uc.union_id),
+        ),
+      };
+
+      syncGraphCache(nextGraph);
+      setSelectedPersonId(null);
+      if (!isShareMode) {
+        setTrees((prev) => {
+          const next = prev.map((t) =>
+            t.id === graph.tree.id
+              ? { ...t, person_count: Math.max(0, (t.person_count ?? 1) - 1) }
+              : t,
+          );
+          setCachedTrees(ownerId, next);
+          return next;
+        });
+      }
+      showToast(`${person.full_name} dihapus dari bagan.`);
+
+      try {
+        await api.deletePerson(person.id);
+        broadcastGraphUpdate(`menghapus ${person.full_name}`);
+      } catch (err) {
+        syncGraphCache(prevGraph);
+        if (!isShareMode) {
+          setTrees((prev) => {
+            const next = prev.map((t) =>
+              t.id === prevGraph.tree.id ? { ...t, person_count: prevGraph.persons.length } : t,
+            );
+            setCachedTrees(ownerId, next);
+            return next;
+          });
+        }
+        showToast(
+          `${err instanceof Error ? err.message : 'Gagal menghapus anggota.'} Data dikembalikan.`,
+        );
+      }
+    },
+    [graph, ownerId, isShareMode, syncGraphCache, broadcastGraphUpdate, showToast],
+  );
+
+  const handleUpdateUnionStatus = useCallback(
+    async (unionId: string, nextStatus: UnionStatus) => {
+      if (!graph) return;
+      const prevGraph = graph;
+      const nextGraph: GraphResponse = {
+        ...graph,
+        unions: graph.unions.map((u) => (u.id === unionId ? { ...u, status: nextStatus } : u)),
+      };
+      syncGraphCache(nextGraph);
+      showToast('Status pernikahan diperbarui.');
+
+      try {
+        await api.updateUnion(unionId, { status: nextStatus });
+        broadcastGraphUpdate('memperbarui status pernikahan');
+      } catch (err) {
+        syncGraphCache(prevGraph);
+        showToast(
+          `${err instanceof Error ? err.message : 'Gagal memperbarui status.'} Perubahan dikembalikan.`,
+        );
+      }
+    },
+    [graph, syncGraphCache, broadcastGraphUpdate, showToast],
   );
 
   const handleExportPng = async () => {
     if (!canvasWrapperRef.current || !activeTree) return;
     setIsExporting(true);
     try {
+      const { toPng } = await import('html-to-image');
       await reactFlowRef.current.fitView({ padding: 0.15, duration: 200 });
       await new Promise((r) => setTimeout(r, 250));
 
@@ -502,12 +814,9 @@ function FamilyCanvasApp() {
       <div className="relative flex flex-1 overflow-hidden">
         {/* Main Canvas Area */}
         <main className="relative flex-1 overflow-hidden" ref={canvasWrapperRef}>
-          {loading ? (
-            <div className="flex h-full items-center justify-center gap-2 text-sm font-medium text-slate-500">
-              <RefreshCw className="h-4 w-4 animate-spin text-indigo-600" />
-              Memuat bagan silsilah...
-            </div>
-          ) : error ? (
+          {loading && !graph ? (
+            <CanvasSkeleton />
+          ) : error && !graph ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-rose-100 text-rose-600">
                 <Lock className="h-5 w-5" />
@@ -711,89 +1020,94 @@ function FamilyCanvasApp() {
             setFocusPersonId(id);
             setTimeout(() => reactFlowRef.current.fitView({ padding: 0.2, duration: 400 }), 80);
           }}
-          onMutated={handleMutated}
+          onSavePerson={handleSavePerson}
+          onCreatePerson={handleCreatePerson}
+          onDeletePerson={handleDeletePerson}
+          onUpdateUnionStatus={handleUpdateUnionStatus}
         />
       </div>
 
-      {/* Relationship Finder Modal */}
-      {activeTree && (
-        <RelationshipModal
-          isOpen={relationshipModalOpen}
-          treeId={activeTree.id}
-          persons={graph?.persons ?? []}
-          onClose={() => setRelationshipModalOpen(false)}
-          onHighlightPath={(ids) => {
-            setHighlightedPersonIds(new Set(ids));
-            if (ids.length > 0) {
-              setTimeout(() => reactFlowRef.current.fitView({ padding: 0.2, duration: 400 }), 60);
-            }
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {/* Relationship Finder Modal */}
+        {activeTree && relationshipModalOpen && (
+          <RelationshipModal
+            isOpen={relationshipModalOpen}
+            treeId={activeTree.id}
+            persons={graph?.persons ?? []}
+            onClose={() => setRelationshipModalOpen(false)}
+            onHighlightPath={(ids) => {
+              setHighlightedPersonIds(new Set(ids));
+              if (ids.length > 0) {
+                setTimeout(() => reactFlowRef.current.fitView({ padding: 0.2, duration: 400 }), 60);
+              }
+            }}
+          />
+        )}
 
-      {/* Create New Tree Modal */}
-      {!isShareMode && (
-        <CreateTreeModal
-          isOpen={createTreeModalOpen}
-          onClose={() => setCreateTreeModalOpen(false)}
-          onCreated={async (created) => {
-            setCreateTreeModalOpen(false);
-            await loadTrees(created.id);
-            await loadGraph(created.id, true);
-            showToast(`Pohon "${created.name}" berhasil dibuat.`);
-          }}
-        />
-      )}
+        {/* Create New Tree Modal */}
+        {!isShareMode && createTreeModalOpen && (
+          <CreateTreeModal
+            isOpen={createTreeModalOpen}
+            onClose={() => setCreateTreeModalOpen(false)}
+            onCreated={async (created) => {
+              setCreateTreeModalOpen(false);
+              await loadTrees(created.id);
+              await loadGraph(created.id, true);
+              showToast(`Pohon "${created.name}" berhasil dibuat.`);
+            }}
+          />
+        )}
 
-      {/* Share & Collaboration Modal */}
-      {activeTree && (
-        <ShareModal
-          isOpen={shareModalOpen}
-          tree={activeTree}
-          isShareMode={isShareMode}
-          onClose={() => setShareModalOpen(false)}
-          onChangePrivacy={handleChangePrivacy}
-          onRotateShareToken={handleRotateShareToken}
-        />
-      )}
+        {/* Share & Collaboration Modal */}
+        {activeTree && shareModalOpen && (
+          <ShareModal
+            isOpen={shareModalOpen}
+            tree={activeTree}
+            isShareMode={isShareMode}
+            onClose={() => setShareModalOpen(false)}
+            onChangePrivacy={handleChangePrivacy}
+            onRotateShareToken={handleRotateShareToken}
+          />
+        )}
 
-      {/* Session Key Backup & Restore Modal */}
-      {!isShareMode && (
-        <SessionKeyModal
-          isOpen={sessionModalOpen}
-          ownerId={ownerId}
-          onClose={() => setSessionModalOpen(false)}
-          onCopiedKey={() => {
-            markSessionKeyBackedUp();
-            setSessionBackedUp(true);
-            showToast('Kunci Sesi tersalin ke clipboard.');
-          }}
-          onRestoreSession={handleRestoreSession}
-        />
-      )}
+        {/* Session Key Backup & Restore Modal */}
+        {!isShareMode && sessionModalOpen && (
+          <SessionKeyModal
+            isOpen={sessionModalOpen}
+            ownerId={ownerId}
+            onClose={() => setSessionModalOpen(false)}
+            onCopiedKey={() => {
+              markSessionKeyBackedUp();
+              setSessionBackedUp(true);
+              showToast('Kunci Sesi tersalin ke clipboard.');
+            }}
+            onRestoreSession={handleRestoreSession}
+          />
+        )}
 
-      {/* Edit / Delete Tree Settings Modal */}
-      {!isShareMode && (
-        <TreeSettingsModal
-          isOpen={treeSettingsOpen}
-          tree={activeTree}
-          onClose={() => setTreeSettingsOpen(false)}
-          onUpdated={async (updated) => {
-            await loadTrees(updated.id);
-            await loadGraph(updated.id, false);
-            showToast(`Silsilah "${updated.name}" diperbarui.`);
-          }}
-          onDeleted={async () => {
-            setSelectedPersonId(null);
-            setDrawerOpen(false);
-            const remaining = await loadTrees();
-            if (remaining.length > 0) {
-              await loadGraph(remaining[0].id, true);
-            }
-            showToast('Silsilah berhasil dihapus.');
-          }}
-        />
-      )}
+        {/* Edit / Delete Tree Settings Modal */}
+        {!isShareMode && treeSettingsOpen && (
+          <TreeSettingsModal
+            isOpen={treeSettingsOpen}
+            tree={activeTree}
+            onClose={() => setTreeSettingsOpen(false)}
+            onUpdated={async (updated) => {
+              await loadTrees(updated.id);
+              await loadGraph(updated.id, false);
+              showToast(`Silsilah "${updated.name}" diperbarui.`);
+            }}
+            onDeleted={async () => {
+              setSelectedPersonId(null);
+              setDrawerOpen(false);
+              const remaining = await loadTrees();
+              if (remaining.length > 0) {
+                await loadGraph(remaining[0].id, true);
+              }
+              showToast('Silsilah berhasil dihapus.');
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

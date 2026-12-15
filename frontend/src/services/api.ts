@@ -92,6 +92,11 @@ export interface UpdatePersonPayload {
 export const api = {
   listTrees: () => apiRequest<FamilyTree[]>('/trees'),
 
+  listTreesWithFirstGraph: () =>
+    apiRequest<{ trees: FamilyTree[]; first_graph: GraphResponse | null }>(
+      '/trees?includeFirstGraph=true',
+    ),
+
   createTree: (payload: {
     name: string;
     description?: string;
@@ -103,10 +108,13 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  createDemoTree: () =>
-    apiRequest<FamilyTree>('/trees/demo', {
-      method: 'POST',
-    }),
+  createDemoTree: (returnGraph = true) =>
+    apiRequest<FamilyTree & { graph?: GraphResponse }>(
+      `/trees/demo${returnGraph ? '?returnGraph=true' : ''}`,
+      {
+        method: 'POST',
+      },
+    ),
 
   updateTree: (
     treeId: string,
@@ -137,11 +145,14 @@ export const api = {
       method: 'POST',
     }),
 
-  createPerson: (treeId: string, payload: CreatePersonPayload) =>
-    apiRequest<Person>(`/trees/${treeId}/persons`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  createPerson: (treeId: string, payload: CreatePersonPayload, returnGraph = true) =>
+    apiRequest<Person & { graph?: GraphResponse }>(
+      `/trees/${treeId}/persons${returnGraph ? '?returnGraph=true' : ''}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
 
   updatePerson: (personId: string, payload: UpdatePersonPayload) =>
     apiRequest<Person>(`/persons/${personId}`, {

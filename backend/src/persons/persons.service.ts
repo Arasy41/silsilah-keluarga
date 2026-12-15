@@ -1,12 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Gender, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { fetchAuthorizedTreeGraph } from '../common/graph-query';
 import {
   serializePerson,
   serializeUnion,
   serializeUnionChild,
 } from '../common/serializers';
-import { assertAccess } from '../common/share-access';
+import { assertAccess, verifyTreeAccessMeta } from '../common/share-access';
 import { hashNIK, parseNIK } from '../utils/nik.util';
 import { CreatePersonDto } from './dto/create-person.dto';
 import { UpdatePersonDto } from './dto/update-person.dto';
@@ -22,20 +23,27 @@ export class PersonsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async findOne(id: string, ownerId?: string, shareToken?: string) {
-    await assertAccess(this.prisma, { ownerId, shareToken, personId: id, requireWrite: false });
-    const person = await this.prisma.person.findUnique({ where: { id } });
+    const person = await this.prisma.person.findUnique({
+      where: { id },
+      include: {
+        tree: { select: { id: true, ownerId: true, privacy: true, shareToken: true } },
+      },
+    });
     if (!person) {
       throw new NotFoundException(`Individu dengan ID ${id} tidak ditemukan.`);
     }
+    verifyTreeAccessMeta(person.tree, { ownerId, shareToken, personId: id, requireWrite: false });
     return serializePerson(person);
   }
 
-  async create(treeId: string, dto: CreatePersonDto, ownerId?: string, shareToken?: string) {
+  async create(
+    treeId: string,
+    dto: CreatePersonDto,
+    ownerId?: string,
+    shareToken?: string,
+    returnGraph = false,
+  ) {
     await assertAccess(this.prisma, { ownerId, shareToken, treeId, requireWrite: true });
-    const tree = await this.prisma.tree.findUnique({ where: { id: treeId } });
-    if (!tree) {
-      throw new NotFoundException(`Pohon keluarga dengan ID ${treeId} tidak ditemukan.`);
-    }
 
     let resolvedGender: Gender | undefined = dto.gender;
     let resolvedBirthDate = toDateOrNull(dto.birth_date);
@@ -65,166 +73,206 @@ export class PersonsService {
     const deathDate = toDateOrNull(dto.death_date) ?? null;
     const isAlive = dto.is_alive !== undefined ? dto.is_alive : deathDate === null;
 
-    const result = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const person = await tx.person.create({
-        data: {
-          treeId,
-          fullName: dto.full_name.trim(),
-          nickname: dto.nickname?.trim() || null,
-          gender: resolvedGender,
-          birthDate: resolvedBirthDate ?? null,
-          deathDate,
-          isAlive,
-          photoUrl: dto.photo_url?.trim() || null,
-          nikHash,
-          nikLast4,
-          notes: dto.notes?.trim() || null,
-        },
-      });
+    const personCreateData = {
+      treeId,
+      fullName: dto.full_name.trim(),
+      nickname: dto.nickname?.trim() || null,
+      gender: resolvedGender,
+      birthDate: resolvedBirthDate ?? null,
+      deathDate,
+      isAlive,
+      photoUrl: dto.photo_url?.trim() || null,
+      nikHash,
+      nikLast4,
+      notes: dto.notes?.trim() || null,
+    };
 
-      let linkedUnion = null;
-      let linkedChild = null;
+    const hasRelationLinks = Boolean(
+      dto.union_id ||
+        dto.partner_of_person_id ||
+        dto.parent_of_person_id ||
+        dto.child_of_person_id,
+    );
 
-      // Option 1: Attach to an existing union (as CHILD or PARTNER)
-      if (dto.union_id) {
-        const union = await tx.union.findUnique({ where: { id: dto.union_id } });
-        if (!union || union.treeId !== treeId) {
-          throw new BadRequestException('union_id tidak ditemukan di pohon keluarga ini.');
-        }
+    const result = hasRelationLinks
+      ? await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+          const person = await tx.person.create({ data: personCreateData });
 
-        if (dto.link_as === 'PARTNER') {
-          if (union.partner1Id && union.partner2Id) {
-            throw new BadRequestException('Relasi pasangan tersebut sudah memiliki 2 partner.');
+          let linkedUnion = null;
+          let linkedChild = null;
+
+          // Option 1: Attach to an existing union (as CHILD or PARTNER)
+          if (dto.union_id) {
+            const union = await tx.union.findUnique({ where: { id: dto.union_id } });
+            if (!union || union.treeId !== treeId) {
+              throw new BadRequestException('union_id tidak ditemukan di pohon keluarga ini.');
+            }
+
+            if (dto.link_as === 'PARTNER') {
+              if (union.partner1Id && union.partner2Id) {
+                throw new BadRequestException('Relasi pasangan tersebut sudah memiliki 2 partner.');
+              }
+              linkedUnion = await tx.union.update({
+                where: { id: union.id },
+                data: union.partner1Id ? { partner2Id: person.id } : { partner1Id: person.id },
+              });
+            } else {
+              linkedChild = await tx.unionChild.create({
+                data: {
+                  unionId: union.id,
+                  childId: person.id,
+                  relationType: dto.relation_type ?? 'BIOLOGICAL',
+                  birthOrder: dto.birth_order ?? null,
+                },
+              });
+              linkedUnion = union;
+            }
           }
-          linkedUnion = await tx.union.update({
-            where: { id: union.id },
-            data: union.partner1Id ? { partner2Id: person.id } : { partner1Id: person.id },
-          });
-        } else {
-          linkedChild = await tx.unionChild.create({
-            data: {
-              unionId: union.id,
-              childId: person.id,
-              relationType: dto.relation_type ?? 'BIOLOGICAL',
-              birthOrder: dto.birth_order ?? null,
-            },
-          });
-          linkedUnion = union;
-        }
-      }
 
-      // Option 2: Create a new union as partner of an existing person
-      if (dto.partner_of_person_id) {
-        const target = await tx.person.findUnique({ where: { id: dto.partner_of_person_id } });
-        if (!target || target.treeId !== treeId) {
-          throw new BadRequestException('partner_of_person_id tidak ditemukan di pohon ini.');
-        }
-        linkedUnion = await tx.union.create({
-          data: {
-            treeId,
-            partner1Id: target.id,
-            partner2Id: person.id,
-            status: dto.union_status ?? 'MARRIED',
-            marriageDate: toDateOrNull(dto.marriage_date) ?? null,
-          },
-        });
-      }
+          // Option 2: Create a new union as partner of an existing person
+          if (dto.partner_of_person_id) {
+            const target = await tx.person.findUnique({
+              where: { id: dto.partner_of_person_id },
+              select: { id: true, treeId: true },
+            });
+            if (!target || target.treeId !== treeId) {
+              throw new BadRequestException('partner_of_person_id tidak ditemukan di pohon ini.');
+            }
+            linkedUnion = await tx.union.create({
+              data: {
+                treeId,
+                partner1Id: target.id,
+                partner2Id: person.id,
+                status: dto.union_status ?? 'MARRIED',
+                marriageDate: toDateOrNull(dto.marriage_date) ?? null,
+              },
+            });
+          }
 
-      // Option 3: Create as parent of an existing person
-      if (dto.parent_of_person_id) {
-        const child = await tx.person.findUnique({ where: { id: dto.parent_of_person_id } });
-        if (!child || child.treeId !== treeId) {
-          throw new BadRequestException('parent_of_person_id tidak ditemukan di pohon ini.');
-        }
+          // Option 3: Create as parent of an existing person
+          if (dto.parent_of_person_id) {
+            const child = await tx.person.findUnique({
+              where: { id: dto.parent_of_person_id },
+              select: { id: true, treeId: true },
+            });
+            if (!child || child.treeId !== treeId) {
+              throw new BadRequestException('parent_of_person_id tidak ditemukan di pohon ini.');
+            }
 
-        const existingChildLinks = await tx.unionChild.findMany({
-          where: { childId: child.id },
-          include: { union: true },
-        });
-        const openParentUnion = existingChildLinks.find(
-          (l) => !l.union.partner1Id || !l.union.partner2Id,
-        )?.union;
+            const existingChildLinks = await tx.unionChild.findMany({
+              where: { childId: child.id },
+              include: { union: true },
+            });
+            const openParentUnion = existingChildLinks.find(
+              (l) => !l.union.partner1Id || !l.union.partner2Id,
+            )?.union;
 
-        if (openParentUnion) {
-          linkedUnion = await tx.union.update({
-            where: { id: openParentUnion.id },
-            data: openParentUnion.partner1Id
-              ? { partner2Id: person.id }
-              : { partner1Id: person.id },
-          });
-        } else {
-          linkedUnion = await tx.union.create({
-            data: {
-              treeId,
-              partner1Id: person.id,
-              partner2Id: null,
-              status: dto.union_status ?? 'MARRIED',
-              marriageDate: toDateOrNull(dto.marriage_date) ?? null,
-            },
-          });
-          linkedChild = await tx.unionChild.create({
-            data: {
-              unionId: linkedUnion.id,
-              childId: child.id,
-              relationType: dto.relation_type ?? 'BIOLOGICAL',
-            },
-          });
-        }
-      }
+            if (openParentUnion) {
+              linkedUnion = await tx.union.update({
+                where: { id: openParentUnion.id },
+                data: openParentUnion.partner1Id
+                  ? { partner2Id: person.id }
+                  : { partner1Id: person.id },
+              });
+            } else {
+              linkedUnion = await tx.union.create({
+                data: {
+                  treeId,
+                  partner1Id: person.id,
+                  partner2Id: null,
+                  status: dto.union_status ?? 'MARRIED',
+                  marriageDate: toDateOrNull(dto.marriage_date) ?? null,
+                },
+              });
+              linkedChild = await tx.unionChild.create({
+                data: {
+                  unionId: linkedUnion.id,
+                  childId: child.id,
+                  relationType: dto.relation_type ?? 'BIOLOGICAL',
+                },
+              });
+            }
+          }
 
-      // Option 4: Create as child of an existing person (creates single-parent union if needed)
-      if (dto.child_of_person_id && !dto.union_id) {
-        const parent = await tx.person.findUnique({ where: { id: dto.child_of_person_id } });
-        if (!parent || parent.treeId !== treeId) {
-          throw new BadRequestException('child_of_person_id tidak ditemukan di pohon ini.');
-        }
+          // Option 4: Create as child of an existing person (creates single-parent union if needed)
+          if (dto.child_of_person_id && !dto.union_id) {
+            const parent = await tx.person.findUnique({
+              where: { id: dto.child_of_person_id },
+              select: { id: true, treeId: true },
+            });
+            if (!parent || parent.treeId !== treeId) {
+              throw new BadRequestException('child_of_person_id tidak ditemukan di pohon ini.');
+            }
 
-        const existingUnion = await tx.union.findFirst({
-          where: {
-            treeId,
-            OR: [{ partner1Id: parent.id }, { partner2Id: parent.id }],
-          },
-          orderBy: { createdAt: 'desc' },
-        });
+            const existingUnion = await tx.union.findFirst({
+              where: {
+                treeId,
+                OR: [{ partner1Id: parent.id }, { partner2Id: parent.id }],
+              },
+              orderBy: { createdAt: 'desc' },
+            });
 
-        const targetUnion =
-          existingUnion ??
-          (await tx.union.create({
-            data: {
-              treeId,
-              partner1Id: parent.id,
-              partner2Id: null,
-              status: 'UNKNOWN',
-            },
-          }));
+            const targetUnion =
+              existingUnion ??
+              (await tx.union.create({
+                data: {
+                  treeId,
+                  partner1Id: parent.id,
+                  partner2Id: null,
+                  status: 'UNKNOWN',
+                },
+              }));
 
-        linkedUnion = targetUnion;
-        linkedChild = await tx.unionChild.create({
-          data: {
-            unionId: targetUnion.id,
-            childId: person.id,
-            relationType: dto.relation_type ?? 'BIOLOGICAL',
-            birthOrder: dto.birth_order ?? null,
-          },
-        });
-      }
+            linkedUnion = targetUnion;
+            linkedChild = await tx.unionChild.create({
+              data: {
+                unionId: targetUnion.id,
+                childId: person.id,
+                relationType: dto.relation_type ?? 'BIOLOGICAL',
+                birthOrder: dto.birth_order ?? null,
+              },
+            });
+          }
 
-      return { person, linkedUnion, linkedChild };
-    });
+          return { person, linkedUnion, linkedChild };
+        })
+      : {
+          person: await this.prisma.person.create({ data: personCreateData }),
+          linkedUnion: null,
+          linkedChild: null,
+        };
 
-    return {
+    const payload = {
       ...serializePerson(result.person),
       ...(result.linkedUnion ? { linked_union: serializeUnion(result.linkedUnion) } : {}),
       ...(result.linkedChild ? { linked_child: serializeUnionChild(result.linkedChild) } : {}),
     };
+
+    if (returnGraph) {
+      const graph = await fetchAuthorizedTreeGraph(this.prisma, treeId);
+      return { ...payload, graph };
+    }
+
+    return payload;
   }
 
-  async update(id: string, dto: UpdatePersonDto, ownerId?: string, shareToken?: string) {
-    await assertAccess(this.prisma, { ownerId, shareToken, personId: id, requireWrite: true });
-    const existing = await this.prisma.person.findUnique({ where: { id } });
+  async update(
+    id: string,
+    dto: UpdatePersonDto,
+    ownerId?: string,
+    shareToken?: string,
+    returnGraph = false,
+  ) {
+    const existing = await this.prisma.person.findUnique({
+      where: { id },
+      include: {
+        tree: { select: { id: true, ownerId: true, privacy: true, shareToken: true } },
+      },
+    });
     if (!existing) {
       throw new NotFoundException(`Individu dengan ID ${id} tidak ditemukan.`);
     }
+    verifyTreeAccessMeta(existing.tree, { ownerId, shareToken, personId: id, requireWrite: true });
 
     const updateData: Prisma.PersonUpdateInput = {};
 
@@ -261,30 +309,45 @@ export class PersonsService {
       data: updateData,
     });
 
-    return serializePerson(updated);
+    const serialized = serializePerson(updated);
+    if (returnGraph) {
+      const graph = await fetchAuthorizedTreeGraph(this.prisma, existing.treeId);
+      return { ...serialized, graph };
+    }
+    return serialized;
   }
 
   async getDeleteImpact(id: string, ownerId?: string, shareToken?: string) {
-    await assertAccess(this.prisma, { ownerId, shareToken, personId: id, requireWrite: false });
-    const person = await this.prisma.person.findUnique({ where: { id } });
+    const [person, unions, parentCount] = await Promise.all([
+      this.prisma.person.findUnique({
+        where: { id },
+        include: {
+          tree: { select: { id: true, ownerId: true, privacy: true, shareToken: true } },
+        },
+      }),
+      this.prisma.union.findMany({
+        where: { OR: [{ partner1Id: id }, { partner2Id: id }] },
+        select: {
+          id: true,
+          partner1Id: true,
+          partner2Id: true,
+          _count: { select: { children: true } },
+        },
+      }),
+      this.prisma.unionChild.count({ where: { childId: id } }),
+    ]);
+
     if (!person) {
       throw new NotFoundException(`Individu dengan ID ${id} tidak ditemukan.`);
     }
+    verifyTreeAccessMeta(person.tree, { ownerId, shareToken, personId: id, requireWrite: false });
 
-    const [unions, parentLinks] = await Promise.all([
-      this.prisma.union.findMany({
-        where: { OR: [{ partner1Id: id }, { partner2Id: id }] },
-        include: { children: true },
-      }),
-      this.prisma.unionChild.findMany({ where: { childId: id } }),
-    ]);
-
-    const hasParents = parentLinks.length > 0;
-    const totalChildren = unions.reduce((acc, u) => acc + u.children.length, 0);
+    const hasParents = parentCount > 0;
+    const totalChildren = unions.reduce((acc, u) => acc + u._count.children, 0);
     const orphanedChildrenCount = unions.reduce((acc, u) => {
       const otherPartnerExists =
         (u.partner1Id && u.partner1Id !== id) || (u.partner2Id && u.partner2Id !== id);
-      return acc + (otherPartnerExists ? 0 : u.children.length);
+      return acc + (otherPartnerExists ? 0 : u._count.children);
     }, 0);
 
     const mayDisconnectBranch = (hasParents && totalChildren > 0) || orphanedChildrenCount > 0;
@@ -306,25 +369,64 @@ export class PersonsService {
     };
   }
 
-  async remove(id: string, ownerId?: string, shareToken?: string) {
-    await assertAccess(this.prisma, { ownerId, shareToken, personId: id, requireWrite: true });
-    const impact = await this.getDeleteImpact(id, ownerId, shareToken);
+  async remove(id: string, ownerId?: string, shareToken?: string, returnGraph = false) {
+    // Single read: fetch person + tree ownership + partner unions to compute orphaned unions in-memory
+    const [person, unions] = await Promise.all([
+      this.prisma.person.findUnique({
+        where: { id },
+        include: {
+          tree: { select: { id: true, ownerId: true, privacy: true, shareToken: true } },
+        },
+      }),
+      this.prisma.union.findMany({
+        where: { OR: [{ partner1Id: id }, { partner2Id: id }] },
+        select: {
+          id: true,
+          partner1Id: true,
+          partner2Id: true,
+          _count: { select: { children: true } },
+        },
+      }),
+    ]);
 
-    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await tx.person.delete({ where: { id } });
-      // Clean up unions that now have neither partner
-      await tx.union.deleteMany({
-        where: { partner1Id: null, partner2Id: null },
-      });
-    });
+    if (!person) {
+      throw new NotFoundException(`Individu dengan ID ${id} tidak ditemukan.`);
+    }
+    verifyTreeAccessMeta(person.tree, { ownerId, shareToken, personId: id, requireWrite: true });
 
-    return {
+    const orphanedUnionIds: string[] = [];
+    let orphanedChildrenCount = 0;
+    for (const u of unions) {
+      const otherPartnerExists =
+        (u.partner1Id && u.partner1Id !== id) || (u.partner2Id && u.partner2Id !== id);
+      if (!otherPartnerExists) {
+        orphanedUnionIds.push(u.id);
+        orphanedChildrenCount += u._count.children;
+      }
+    }
+
+    if (orphanedUnionIds.length > 0) {
+      await this.prisma.$transaction([
+        this.prisma.union.deleteMany({ where: { id: { in: orphanedUnionIds } } }),
+        this.prisma.person.delete({ where: { id } }),
+      ]);
+    } else {
+      await this.prisma.person.delete({ where: { id } });
+    }
+
+    const response = {
       deleted: true,
       id,
-      warning: impact.warning,
-      affected_unions_count: impact.affected_unions_count,
-      orphaned_children_count: impact.orphaned_children_count,
+      warning: null as string | null,
+      affected_unions_count: unions.length,
+      orphaned_children_count: orphanedChildrenCount,
     };
+
+    if (returnGraph) {
+      const graph = await fetchAuthorizedTreeGraph(this.prisma, person.treeId);
+      return { ...response, graph };
+    }
+    return response;
   }
 
   async checkNikMatch(
@@ -344,11 +446,21 @@ export class PersonsService {
       }
       targetHash = hashNIK(nik).nikHash;
     } else if (personId) {
-      await assertAccess(this.prisma, { ownerId, shareToken, personId, requireWrite: false });
-      const person = await this.prisma.person.findUnique({ where: { id: personId } });
+      const person = await this.prisma.person.findUnique({
+        where: { id: personId },
+        include: {
+          tree: { select: { id: true, ownerId: true, privacy: true, shareToken: true } },
+        },
+      });
       if (!person) {
         throw new NotFoundException(`Individu dengan ID ${personId} tidak ditemukan.`);
       }
+      verifyTreeAccessMeta(person.tree, {
+        ownerId,
+        shareToken,
+        personId,
+        requireWrite: false,
+      });
       targetHash = person.nikHash;
       if (!resolvedExcludeTreeId) {
         resolvedExcludeTreeId = person.treeId;
@@ -367,7 +479,10 @@ export class PersonsService {
         ...(resolvedExcludeTreeId ? { treeId: { not: resolvedExcludeTreeId } } : {}),
         tree: { isDiscoverable: true },
       },
-      include: {
+      select: {
+        id: true,
+        fullName: true,
+        nikLast4: true,
         tree: { select: { id: true, name: true } },
       },
     });

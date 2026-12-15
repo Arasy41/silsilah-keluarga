@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { AllowShareToken, OwnerId } from '../common/workspace-auth.guard';
 import { UnionsService } from './unions.service';
@@ -23,10 +24,17 @@ export class UnionsController {
   create(
     @Param('treeId', new ParseUUIDPipe()) treeId: string,
     @Body() dto: CreateUnionDto,
+    @Query('returnGraph') returnGraph?: string,
     @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.unionsService.create(treeId, dto, ownerId, shareToken);
+    return this.unionsService.create(
+      treeId,
+      dto,
+      ownerId,
+      shareToken,
+      returnGraph === 'true',
+    );
   }
 
   @AllowShareToken()
@@ -34,20 +42,28 @@ export class UnionsController {
   update(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateUnionDto,
+    @Query('returnGraph') returnGraph?: string,
     @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.unionsService.update(id, dto, ownerId, shareToken);
+    return this.unionsService.update(
+      id,
+      dto,
+      ownerId,
+      shareToken,
+      returnGraph === 'true',
+    );
   }
 
   @AllowShareToken()
   @Delete('unions/:id')
   remove(
     @Param('id', new ParseUUIDPipe()) id: string,
+    @Query('returnGraph') returnGraph?: string,
     @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.unionsService.remove(id, ownerId, shareToken);
+    return this.unionsService.remove(id, ownerId, shareToken, returnGraph === 'true');
   }
 
   @AllowShareToken()
@@ -55,10 +71,17 @@ export class UnionsController {
   addChild(
     @Param('unionId', new ParseUUIDPipe()) unionId: string,
     @Body() dto: AddUnionChildDto,
+    @Query('returnGraph') returnGraph?: string,
     @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.unionsService.addChild(unionId, dto, ownerId, shareToken);
+    return this.unionsService.addChild(
+      unionId,
+      dto,
+      ownerId,
+      shareToken,
+      returnGraph === 'true',
+    );
   }
 
   @AllowShareToken()
@@ -66,9 +89,16 @@ export class UnionsController {
   removeChild(
     @Param('unionId', new ParseUUIDPipe()) unionId: string,
     @Param('childId', new ParseUUIDPipe()) childId: string,
+    @Query('returnGraph') returnGraph?: string,
     @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.unionsService.removeChild(unionId, childId, ownerId, shareToken);
+    return this.unionsService.removeChild(
+      unionId,
+      childId,
+      ownerId,
+      shareToken,
+      returnGraph === 'true',
+    );
   }
 }
