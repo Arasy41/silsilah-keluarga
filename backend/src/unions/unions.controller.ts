@@ -14,6 +14,7 @@ import { UnionsService } from './unions.service';
 import { CreateUnionDto } from './dto/create-union.dto';
 import { UpdateUnionDto } from './dto/update-union.dto';
 import { AddUnionChildDto } from './dto/add-union-child.dto';
+import { LinkRelationDto } from './dto/link-relation.dto';
 
 @Controller()
 export class UnionsController {
@@ -64,6 +65,24 @@ export class UnionsController {
     @Headers('x-share-token') shareToken?: string,
   ) {
     return this.unionsService.remove(id, ownerId, shareToken, returnGraph === 'true');
+  }
+
+  @AllowShareToken()
+  @Post('trees/:treeId/relations/link')
+  linkRelation(
+    @Param('treeId', new ParseUUIDPipe()) treeId: string,
+    @Body() dto: LinkRelationDto,
+    @Query('returnGraph') returnGraph?: string,
+    @OwnerId() ownerId?: string,
+    @Headers('x-share-token') shareToken?: string,
+  ) {
+    return this.unionsService.linkRelation(
+      treeId,
+      dto,
+      ownerId,
+      shareToken,
+      returnGraph !== 'false',
+    );
   }
 
   @AllowShareToken()

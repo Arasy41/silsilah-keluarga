@@ -89,6 +89,17 @@ export interface UpdatePersonPayload {
   notes?: string | null;
 }
 
+export interface LinkRelationPayload {
+  source_person_id: string;
+  target_person_id: string;
+  relation: 'PARTNER' | 'CHILD' | 'PARENT';
+  union_id?: string | null;
+  union_status?: UnionStatus;
+  marriage_date?: string | null;
+  relation_type?: ChildRelationType;
+  replace_existing_parents?: boolean;
+}
+
 export const api = {
   listTrees: () => apiRequest<FamilyTree[]>('/trees'),
 
@@ -185,14 +196,45 @@ export const api = {
   updateUnion: (
     unionId: string,
     payload: {
+      partner1_id?: string | null;
+      partner2_id?: string | null;
       status?: UnionStatus;
       marriage_date?: string | null;
     },
+    returnGraph = false,
   ) =>
-    apiRequest<Union>(`/unions/${unionId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
+    apiRequest<Union & { graph?: GraphResponse }>(
+      `/unions/${unionId}${returnGraph ? '?returnGraph=true' : ''}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  removeUnion: (unionId: string) =>
+    apiRequest<{ deleted: boolean; id: string; graph?: GraphResponse }>(
+      `/unions/${unionId}?returnGraph=true`,
+      {
+        method: 'DELETE',
+      },
+    ),
+
+  removeUnionChild: (unionId: string, childId: string) =>
+    apiRequest<{ deleted: boolean; union_id: string; child_id: string; graph?: GraphResponse }>(
+      `/unions/${unionId}/children/${childId}?returnGraph=true`,
+      {
+        method: 'DELETE',
+      },
+    ),
+
+  linkRelation: (treeId: string, payload: LinkRelationPayload) =>
+    apiRequest<{ linked: boolean; graph: GraphResponse }>(
+      `/trees/${treeId}/relations/link?returnGraph=true`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
 
   getRelationship: (treeId: string, personA: string, personB: string) =>
     apiRequest<RelationshipResponse>(

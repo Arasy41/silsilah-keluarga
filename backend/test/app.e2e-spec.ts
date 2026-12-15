@@ -336,4 +336,79 @@ describe('SilsilahKu API Integration (e2e)', () => {
       .get(`/api/trees/share/${shareToken}`)
       .expect(404);
   });
+
+  it('POST /api/trees/:treeId/relations/link links standalone existing persons without duplicating & prevents cycles', async () => {
+    const orphanA = await request(app.getHttpServer())
+      .post(`/api/trees/${createdTreeId}/persons`)
+      .set('x-owner-id', ownerA)
+      .send({ full_name: 'Kakek Terpisah', gender: 'MALE' })
+      .expect(201);
+
+    const orphanB = await request(app.getHttpServer())
+      .post(`/api/trees/${createdTreeId}/persons`)
+      .set('x-owner-id', ownerA)
+      .send({ full_name: 'Cucu Terpisah', gender: 'FEMALE' })
+      .expect(201);
+
+    // Link orphanB as CHILD of orphanA (creates single-parent union + child link atomically)
+    const linkChildRes = await request(app.getHttpServer())
+      .post(`/api/trees/${createdTreeId}/relations/link`)
+      .set('x-owner-id', ownerA)
+      .send({
+        source_person_id: orphanA.body.id,
+        target_person_id: orphanB.body.id,
+        relation: 'CHILD',
+        relation_type: 'BIOLOGICAL',
+      })
+      .expect(201);
+
+    expect(linkChildRes.body.linked).toBe(true);
+    expect(
+      linkChildRes.body.graph.union_children.some(
+        (uc: { child_id: string }) => uc.child_id === orphanB.body.id,
+      ),
+    ).toBe(true);
+
+    // Reject ancestor-as-child cycle (cannot make orphanA a child of orphanB)
+    await request(app.getHttpServer())
+      .post(`/api/trees/${createdTreeId}/relations/link`)
+      .set('x-owner-id', ownerA)
+      .send({
+        source_person_id: orphanB.body.id,
+        target_person_id: orphanA.body.id,
+        relation: 'CHILD',
+      })
+      .expect(400);
+
+    // Move orphanB to unionId created earlier via replace_existing_parents
+    const moveRes = await request(app.getHttpServer())
+      .post(`/api/trees/${createdTreeId}/relations/link`)
+      .set('x-owner-id', ownerA)
+      .send({
+        source_person_id: person1Id,
+        target_person_id: orphanB.body.id,
+        relation: 'CHILD',
+        union_id: unionId,
+        replace_existing_parents: true,
+      })
+      .expect(201);
+
+    const orphanBLinks = moveRes.body.graph.union_children.filter(
+      (uc: { child_id: string }) => uc.child_id === orphanB.body.id,
+    );
+    expect(orphanBLinks).toHaveLength(1);
+    expect(orphanBLinks[0].union_id).toBe(unionId);
+
+    // Unlink orphanB from unionId
+    const unlinkRes = await request(app.getHttpServer())
+      .delete(`/api/unions/${unionId}/children/${orphanB.body.id}?returnGraph=true`)
+      .set('x-owner-id', ownerA)
+      .expect(200);
+    expect(unlinkRes.body.deleted).toBe(true);
+    expect(
+      unlinkRes.body.graph.union_children.some(
+        (uc: { child_id: string }) => uc.child_id === orphanB.body.id,
+      ),
+    ).toBe(false);
+  });
 });

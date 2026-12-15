@@ -11,7 +11,13 @@ import {
   useReactFlow,
 } from '@xyflow/react';
 import { KeyRound, Lock, Maximize2, Minus, Plus, X } from 'lucide-react';
-import { api, CreatePersonPayload, setApiShareToken, UpdatePersonPayload } from './services/api';
+import {
+  api,
+  CreatePersonPayload,
+  LinkRelationPayload,
+  setApiShareToken,
+  UpdatePersonPayload,
+} from './services/api';
 import {
   dismissSessionBanner,
   getOrCreateOwnerId,
@@ -687,6 +693,106 @@ function FamilyCanvasApp() {
     [graph, syncGraphCache, broadcastGraphUpdate, showToast],
   );
 
+  const handleLinkExistingRelation = useCallback(
+    async (treeId: string, payload: LinkRelationPayload) => {
+      const res = await api.linkRelation(treeId, payload);
+      if (res.graph) {
+        syncGraphCache(res.graph);
+      }
+      setDrawerMode('DETAIL');
+      const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
+      setTimeout(() => reactFlowRef.current.fitView({ padding: pad, duration: 350 }), 90);
+      broadcastGraphUpdate('menghubungkan relasi keluarga');
+      showToast('Relasi anggota berhasil dihubungkan.');
+    },
+    [syncGraphCache, broadcastGraphUpdate, showToast],
+  );
+
+  const handleUnlinkParent = useCallback(
+    async (unionId: string, childId: string) => {
+      if (!graph) return;
+      const prevGraph = graph;
+      const nextGraph: GraphResponse = {
+        ...graph,
+        union_children: graph.union_children.filter(
+          (uc) => !(uc.union_id === unionId && uc.child_id === childId),
+        ),
+      };
+      syncGraphCache(nextGraph);
+      showToast('Relasi orang tua dilepas.');
+
+      try {
+        const res = await api.removeUnionChild(unionId, childId);
+        if (res.graph) {
+          syncGraphCache(res.graph);
+        }
+        broadcastGraphUpdate('melepas relasi orang tua');
+      } catch (err) {
+        syncGraphCache(prevGraph);
+        showToast(
+          `${err instanceof Error ? err.message : 'Gagal melepas relasi.'} Perubahan dikembalikan.`,
+        );
+      }
+    },
+    [graph, syncGraphCache, broadcastGraphUpdate, showToast],
+  );
+
+  const handleUnlinkPartner = useCallback(
+    async (unionId: string, personId: string) => {
+      if (!graph) return;
+      const targetUnion = graph.unions.find((u) => u.id === unionId);
+      if (!targetUnion) return;
+
+      const prevGraph = graph;
+      const hasChildren = graph.union_children.some((uc) => uc.union_id === unionId);
+      const otherPartnerId =
+        targetUnion.partner1_id === personId ? targetUnion.partner2_id : targetUnion.partner1_id;
+
+      const detachOnlyPartner = Boolean(hasChildren && otherPartnerId);
+      const nextGraph: GraphResponse = detachOnlyPartner
+        ? {
+            ...graph,
+            unions: graph.unions.map((u) =>
+              u.id !== unionId
+                ? u
+                : {
+                    ...u,
+                    partner1_id: u.partner1_id === personId ? null : u.partner1_id,
+                    partner2_id: u.partner2_id === personId ? null : u.partner2_id,
+                  },
+            ),
+          }
+        : {
+            ...graph,
+            unions: graph.unions.filter((u) => u.id !== unionId),
+            union_children: graph.union_children.filter((uc) => uc.union_id !== unionId),
+          };
+
+      syncGraphCache(nextGraph);
+      showToast('Relasi pasangan dilepas.');
+
+      try {
+        const res = detachOnlyPartner
+          ? await api.updateUnion(
+              unionId,
+              targetUnion.partner1_id === personId ? { partner1_id: null } : { partner2_id: null },
+              true,
+            )
+          : await api.removeUnion(unionId);
+        if (res.graph) {
+          syncGraphCache(res.graph);
+        }
+        broadcastGraphUpdate('melepas relasi pasangan');
+      } catch (err) {
+        syncGraphCache(prevGraph);
+        showToast(
+          `${err instanceof Error ? err.message : 'Gagal melepas pasangan.'} Perubahan dikembalikan.`,
+        );
+      }
+    },
+    [graph, syncGraphCache, broadcastGraphUpdate, showToast],
+  );
+
   const handleExportPng = async () => {
     if (!canvasWrapperRef.current || !activeTree) return;
     setIsExporting(true);
@@ -1024,6 +1130,13 @@ function FamilyCanvasApp() {
           onCreatePerson={handleCreatePerson}
           onDeletePerson={handleDeletePerson}
           onUpdateUnionStatus={handleUpdateUnionStatus}
+          onLinkRelation={handleLinkExistingRelation}
+          onUnlinkParent={handleUnlinkParent}
+          onUnlinkPartner={handleUnlinkPartner}
+          onSelectPerson={(id) => {
+            setSelectedPersonId(id);
+            setDrawerMode('DETAIL');
+          }}
         />
       </div>
 
