@@ -61,7 +61,7 @@ export function RelationshipModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="max-h-[85dvh] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <GitBranch className="h-4 w-4 text-indigo-600" />
@@ -70,20 +70,21 @@ export function RelationshipModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Tutup Kalkulator Hubungan"
+            className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:h-8 md:w-8"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="space-y-4 p-5">
-          <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+          <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_auto_1fr]">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Individu A</label>
               <select
                 value={personA}
                 onChange={(e) => setPersonA(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-base text-slate-900 outline-none focus:border-indigo-500 md:min-h-0 md:text-xs"
               >
                 {persons.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -97,7 +98,7 @@ export function RelationshipModal({
               type="button"
               onClick={handleSwap}
               title="Tukar posisi A dan B"
-              className="mb-0.5 rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center self-center rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 sm:mb-0.5 sm:self-end md:min-h-[36px] md:min-w-[36px]"
             >
               <ArrowLeftRight className="h-4 w-4" />
             </button>
@@ -107,7 +108,7 @@ export function RelationshipModal({
               <select
                 value={personB}
                 onChange={(e) => setPersonB(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-base text-slate-900 outline-none focus:border-indigo-500 md:min-h-0 md:text-xs"
               >
                 {persons.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -122,7 +123,7 @@ export function RelationshipModal({
             type="button"
             onClick={handleCalculate}
             disabled={loading || !personA || !personB}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
+            className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
           >
             <Sparkles className="h-4 w-4" />
             {loading ? 'Menghitung...' : 'Cek Hubungan'}

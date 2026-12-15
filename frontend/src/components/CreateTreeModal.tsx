@@ -48,7 +48,7 @@ export function CreateTreeModal({ isOpen, onClose, onCreated }: CreateTreeModalP
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="max-h-[85dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Trees className="h-4 w-4 text-indigo-600" />
@@ -57,7 +57,8 @@ export function CreateTreeModal({ isOpen, onClose, onCreated }: CreateTreeModalP
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Tutup Buat Pohon"
+            className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:h-8 md:w-8"
           >
             <X className="h-4 w-4" />
           </button>
@@ -80,7 +81,7 @@ export function CreateTreeModal({ isOpen, onClose, onCreated }: CreateTreeModalP
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Contoh: Keluarga Besar Bani Hasan"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900 outline-none focus:border-indigo-500 md:text-xs"
             />
           </div>
 
@@ -91,7 +92,7 @@ export function CreateTreeModal({ isOpen, onClose, onCreated }: CreateTreeModalP
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Catatan singkat tentang garis keluarga..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900 outline-none focus:border-indigo-500 md:text-xs"
             />
           </div>
 
@@ -102,7 +103,7 @@ export function CreateTreeModal({ isOpen, onClose, onCreated }: CreateTreeModalP
             <select
               value={privacy}
               onChange={(e) => setPrivacy(e.target.value as TreePrivacy)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 outline-none focus:border-indigo-500 md:text-xs"
             >
               <option value="PRIVATE">Private (Hanya pemilik)</option>
               <option value="LINK_ONLY">Link-Only (Lihat Saja tanpa login)</option>
@@ -129,14 +130,14 @@ export function CreateTreeModal({ isOpen, onClose, onCreated }: CreateTreeModalP
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="min-h-[44px] rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 md:min-h-[36px]"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+              className="min-h-[44px] rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50 md:min-h-[36px]"
             >
               {submitting ? 'Membuat...' : 'Buat Pohon'}
             </button>

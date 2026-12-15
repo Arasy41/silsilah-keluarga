@@ -274,7 +274,7 @@ export function PersonDrawer({
       />
       <aside
         data-testid="person-drawer"
-        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85vh] w-full flex-col rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl md:static md:inset-auto md:z-30 md:h-full md:max-h-none md:w-[400px] md:max-w-md md:rounded-none md:border-t-0 md:border-l"
+        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full flex-col rounded-t-2xl border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl md:static md:inset-auto md:z-30 md:h-full md:max-h-none md:w-[400px] md:max-w-md md:rounded-none md:border-t-0 md:border-l md:pb-0"
       >
         {/* Mobile bottom-sheet drag handle */}
         <div className="flex justify-center pt-2 md:hidden">
@@ -307,7 +307,7 @@ export function PersonDrawer({
         </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+      <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4">
         {/* Contextual Quick-Add Bar in DETAIL mode */}
         {mode === 'DETAIL' && selectedPerson && (
           <div className="space-y-3">
@@ -437,7 +437,7 @@ export function PersonDrawer({
                             onChange={(e) =>
                               handleUnionStatusChange(u.id, e.target.value as UnionStatus)
                             }
-                            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
+                            className="min-h-[44px] rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-base font-medium text-slate-700 md:min-h-0 md:px-2 md:py-1 md:text-[11px]"
                           >
                             <option value="MARRIED">Menikah</option>
                             <option value="DIVORCED">Cerai</option>
@@ -520,7 +520,7 @@ export function PersonDrawer({
                 <select
                   value={unionStatus}
                   onChange={(e) => setUnionStatus(e.target.value as UnionStatus)}
-                  className="w-full rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-500"
+                  className="w-full rounded-lg border border-teal-200 bg-white px-2.5 py-2 text-base outline-none focus:border-teal-500 md:py-1.5 md:text-xs"
                 >
                   <option value="MARRIED">Menikah (Solid)</option>
                   <option value="DIVORCED">Cerai (Putus-putus)</option>
@@ -536,7 +536,7 @@ export function PersonDrawer({
                   type="date"
                   value={marriageDate}
                   onChange={(e) => setMarriageDate(e.target.value)}
-                  className="w-full rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-500"
+                  className="w-full rounded-lg border border-teal-200 bg-white px-2.5 py-2 text-base outline-none focus:border-teal-500 md:py-1.5 md:text-xs"
                 />
               </div>
             </div>
@@ -552,7 +552,7 @@ export function PersonDrawer({
                   <select
                     value={selectedUnionId}
                     onChange={(e) => setSelectedUnionId(e.target.value)}
-                    className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
+                    className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-base outline-none focus:border-amber-500 md:py-1.5 md:text-xs"
                   >
                     {personUnions.map((u) => {
                       const otherId =
@@ -575,7 +575,7 @@ export function PersonDrawer({
                 <select
                   value={childRelationType}
                   onChange={(e) => setChildRelationType(e.target.value as ChildRelationType)}
-                  className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
+                  className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-base outline-none focus:border-amber-500 md:py-1.5 md:text-xs"
                 >
                   <option value="BIOLOGICAL">Anak Kandung</option>
                   <option value="ADOPTED">Anak Angkat</option>
@@ -602,7 +602,7 @@ export function PersonDrawer({
                   ? `Tersimpan: ****${selectedPerson.nik_last4} (isi 16 digit untuk ubah)`
                   : 'Masukkan 16 digit NIK...'
               }
-              className="w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 font-mono text-xs tracking-wider text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+              className="w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 font-mono text-base tracking-wider text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 md:text-xs"
             />
             {nikParseState?.status === 'incomplete' && (
               <p className="mt-1 text-[11px] text-slate-500">
@@ -632,7 +632,7 @@ export function PersonDrawer({
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="Contoh: Budi Santoso"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 md:text-xs"
             />
           </div>
 
@@ -646,7 +646,7 @@ export function PersonDrawer({
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
               placeholder="Contoh: Mas Budi"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 md:text-xs"
             />
           </div>
 
@@ -659,7 +659,7 @@ export function PersonDrawer({
               <button
                 type="button"
                 onClick={() => setGender('MALE')}
-                className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                className={`min-h-[44px] rounded-lg border px-3 py-2 text-xs font-semibold transition md:min-h-[36px] ${
                   gender === 'MALE'
                     ? 'border-blue-500 bg-blue-50 text-blue-700'
                     : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
@@ -670,7 +670,7 @@ export function PersonDrawer({
               <button
                 type="button"
                 onClick={() => setGender('FEMALE')}
-                className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                className={`min-h-[44px] rounded-lg border px-3 py-2 text-xs font-semibold transition md:min-h-[36px] ${
                   gender === 'FEMALE'
                     ? 'border-rose-500 bg-rose-50 text-rose-700'
                     : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
@@ -691,12 +691,12 @@ export function PersonDrawer({
                 type="date"
                 value={birthDate}
                 onChange={(e) => setBirthDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500"
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base text-slate-900 outline-none focus:border-indigo-500 md:text-xs"
               />
             </div>
 
             <div className="flex flex-col justify-end">
-              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700">
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 md:min-h-[36px]">
                 <input
                   type="checkbox"
                   checked={!isAlive}
@@ -718,7 +718,7 @@ export function PersonDrawer({
                 type="date"
                 value={deathDate}
                 onChange={(e) => setDeathDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500"
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-base text-slate-900 outline-none focus:border-indigo-500 md:text-xs"
               />
             </div>
           )}
@@ -731,7 +731,7 @@ export function PersonDrawer({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Domisili, profesi, atau catatan keluarga..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900 outline-none focus:border-indigo-500 md:text-xs"
             />
           </div>
 

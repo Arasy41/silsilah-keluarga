@@ -11,7 +11,7 @@ import {
   useReactFlow,
 } from '@xyflow/react';
 import { toPng } from 'html-to-image';
-import { KeyRound, Lock, Maximize2, Plus, RefreshCw, X } from 'lucide-react';
+import { KeyRound, Lock, Maximize2, Minus, Plus, RefreshCw, X } from 'lucide-react';
 import { api, setApiShareToken } from './services/api';
 import {
   dismissSessionBanner,
@@ -43,6 +43,7 @@ import { RelationshipModal } from './components/RelationshipModal';
 import { CreateTreeModal } from './components/CreateTreeModal';
 import { ShareModal } from './components/ShareModal';
 import { SessionKeyModal } from './components/SessionKeyModal';
+import { TreeSettingsModal } from './components/TreeSettingsModal';
 import { EmptyTreeState } from './components/EmptyTreeState';
 import { WorkspaceEmptyState } from './components/WorkspaceEmptyState';
 
@@ -87,6 +88,7 @@ function FamilyCanvasApp() {
   const [createTreeModalOpen, setCreateTreeModalOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
+  const [treeSettingsOpen, setTreeSettingsOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -123,8 +125,9 @@ function FamilyCanvasApp() {
     const data = await api.getGraph(treeId);
     setGraph(data);
     if (shouldFit) {
+      const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
       setTimeout(() => {
-        reactFlowRef.current.fitView({ padding: 0.2, duration: 400 });
+        reactFlowRef.current.fitView({ padding: pad, duration: 400 });
       }, 120);
     }
     return data;
@@ -148,8 +151,9 @@ function FamilyCanvasApp() {
             unions: shared.unions,
             union_children: shared.union_children,
           });
+          const pad = typeof window !== 'undefined' && window.innerWidth < 768 ? 0.25 : 0.2;
           setTimeout(() => {
-            reactFlowRef.current.fitView({ padding: 0.2, duration: 400 });
+            reactFlowRef.current.fitView({ padding: pad, duration: 400 });
           }, 120);
         } else {
           setApiShareToken(null);
@@ -436,7 +440,7 @@ function FamilyCanvasApp() {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-50">
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-slate-50">
       <TopToolbar
         trees={trees}
         activeTree={activeTree}
@@ -450,6 +454,7 @@ function FamilyCanvasApp() {
         onUpdateGuestName={updateGuestName}
         onSelectTree={handleSelectTree}
         onOpenCreateTree={() => setCreateTreeModalOpen(true)}
+        onOpenTreeSettings={() => setTreeSettingsOpen(true)}
         onSelectSearchResult={panToPerson}
         onOpenRelationshipModal={() => setRelationshipModalOpen(true)}
         onExportPng={handleExportPng}
@@ -458,22 +463,26 @@ function FamilyCanvasApp() {
         onOpenSessionModal={() => setSessionModalOpen(true)}
       />
 
-      {/* Subtle Session Key Backup Reminder Banner */}
+      {/* Compact Session Key Backup Reminder Banner */}
       {showSessionReminderBanner && (
-        <div className="z-30 flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
-          <div className="flex items-center gap-2">
+        <div className="z-30 flex shrink-0 items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900 md:px-4 md:py-2 md:text-xs">
+          <div className="flex min-w-0 items-center gap-1.5 md:gap-2">
             <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-            <span>
-              Simpan Kunci Sesi Anda agar silsilah tidak hilang jika ganti HP atau hapus cache browser.
+            <span className="truncate md:whitespace-normal">
+              <span className="md:hidden">Simpan Kunci Sesi agar silsilah tidak hilang.</span>
+              <span className="hidden md:inline">
+                Simpan Kunci Sesi Anda agar silsilah tidak hilang jika ganti HP atau hapus cache browser.
+              </span>
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 md:gap-2">
             <button
               type="button"
               onClick={() => setSessionModalOpen(true)}
-              className="min-h-[32px] rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-amber-700"
+              className="min-h-[32px] rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-amber-700 md:px-3"
             >
-              Lihat Kunci Sesi
+              <span className="md:hidden">Simpan</span>
+              <span className="hidden md:inline">Lihat Kunci Sesi</span>
             </button>
             <button
               type="button"
@@ -548,17 +557,20 @@ function FamilyCanvasApp() {
                 setHighlightedPersonIds(new Set());
               }}
               fitView
-              fitViewOptions={{ padding: 0.2 }}
-              minZoom={0.25}
+              fitViewOptions={{ padding: 0.25 }}
+              panOnDrag={true}
+              zoomOnPinch={true}
+              preventScrolling={true}
+              minZoom={0.2}
               maxZoom={2}
               nodesDraggable={false}
               nodesConnectable={false}
               proOptions={{ hideAttribution: true }}
             >
               <Background color="#cbd5e1" gap={20} size={1} />
-              <Controls showInteractive={false} />
+              <Controls showInteractive={false} className="!hidden md:!flex" />
               <MiniMap
-                className="hidden sm:block"
+                className="!hidden md:!block"
                 pannable
                 zoomable
                 nodeColor={(n) => {
@@ -568,42 +580,89 @@ function FamilyCanvasApp() {
                 }}
               />
 
-              {/* Legend & Quick Fit Panel */}
+              {/* Legend & Compact Mobile Status Pill */}
               <Panel position="top-left" data-export-ignore="true">
-                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-[11px] text-slate-600 shadow-sm backdrop-blur-xs">
-                  <span className="inline-flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] text-slate-600 shadow-sm backdrop-blur-xs md:gap-3 md:px-3 md:py-2">
+                  <span className="hidden items-center gap-1.5 md:inline-flex">
                     <span className="h-2.5 w-2.5 rounded-full border-2 border-blue-500 bg-blue-100" />
                     Laki-laki
                   </span>
-                  <span className="inline-flex items-center gap-1.5">
+                  <span className="hidden items-center gap-1.5 md:inline-flex">
                     <span className="h-2.5 w-2.5 rounded-full border-2 border-rose-500 bg-rose-100" />
                     Perempuan
                   </span>
-                  <span className="inline-flex items-center gap-1.5">
+                  <span className="hidden items-center gap-1.5 md:inline-flex">
                     <span className="h-0.5 w-4 bg-teal-700" />
                     Menikah
                   </span>
-                  <span className="inline-flex items-center gap-1.5">
+                  <span className="hidden items-center gap-1.5 md:inline-flex">
                     <span className="h-0.5 w-4 border-t-2 border-dashed border-rose-600" />
                     Cerai
                   </span>
-                  <span className="text-slate-400">·</span>
+                  <span className="hidden text-slate-400 md:inline">·</span>
                   <span className="font-semibold text-slate-800">
                     {graph.persons.length} Anggota
                   </span>
+                  {(isShareMode || activeTree?.privacy === 'LINK_EDIT') && (
+                    <>
+                      <span className="text-slate-300 md:hidden">·</span>
+                      <span className="inline-flex items-center gap-1 font-semibold text-indigo-700 md:hidden">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            realtimeConnected ? 'bg-emerald-500' : 'bg-slate-400'
+                          }`}
+                        />
+                        {canEdit ? 'Edit Bersama' : 'Lihat Saja'} · {1 + collaborators.length} aktif
+                      </span>
+                    </>
+                  )}
                 </div>
               </Panel>
 
-              <Panel position="bottom-right" data-export-ignore="true">
+              <Panel
+                position="bottom-right"
+                className="!m-4 pb-[env(safe-area-inset-bottom)]"
+                data-export-ignore="true"
+              >
                 <div className="flex items-center gap-2">
+                  {/* Compact Touch Zoom & Fit Controls for Mobile */}
+                  <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-white shadow-md md:hidden">
+                    <button
+                      type="button"
+                      onClick={() => reactFlowRef.current.zoomIn({ duration: 200 })}
+                      aria-label="Perbesar Bagan"
+                      className="flex h-11 w-11 items-center justify-center border-r border-slate-100 text-slate-700 active:bg-slate-100"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => reactFlowRef.current.zoomOut({ duration: 200 })}
+                      aria-label="Perkecil Bagan"
+                      className="flex h-11 w-11 items-center justify-center border-r border-slate-100 text-slate-700 active:bg-slate-100"
+                    >
+                      <Minus className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => reactFlowRef.current.fitView({ padding: 0.25, duration: 400 })}
+                      aria-label="Fit to Screen"
+                      className="flex h-11 w-11 items-center justify-center text-slate-700 active:bg-slate-100"
+                    >
+                      <Maximize2 className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {/* Desktop Fit-to-Screen button */}
                   <button
                     type="button"
                     onClick={() => reactFlowRef.current.fitView({ padding: 0.2, duration: 400 })}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-md transition hover:bg-slate-50"
+                    className="hidden min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-md transition hover:bg-slate-50 md:inline-flex"
                   >
                     <Maximize2 className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Fit to Screen</span>
+                    <span>Fit to Screen</span>
                   </button>
+
                   {canEdit && (
                     <button
                       type="button"
@@ -614,8 +673,9 @@ function FamilyCanvasApp() {
                       }}
                       className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-md transition hover:bg-indigo-700"
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      Tambah Anggota
+                      <Plus className="h-4 w-4" />
+                      <span>Tambah</span>
+                      <span className="hidden sm:inline">Anggota</span>
                     </button>
                   )}
                 </div>
@@ -709,6 +769,29 @@ function FamilyCanvasApp() {
             showToast('Kunci Sesi tersalin ke clipboard.');
           }}
           onRestoreSession={handleRestoreSession}
+        />
+      )}
+
+      {/* Edit / Delete Tree Settings Modal */}
+      {!isShareMode && (
+        <TreeSettingsModal
+          isOpen={treeSettingsOpen}
+          tree={activeTree}
+          onClose={() => setTreeSettingsOpen(false)}
+          onUpdated={async (updated) => {
+            await loadTrees(updated.id);
+            await loadGraph(updated.id, false);
+            showToast(`Silsilah "${updated.name}" diperbarui.`);
+          }}
+          onDeleted={async () => {
+            setSelectedPersonId(null);
+            setDrawerOpen(false);
+            const remaining = await loadTrees();
+            if (remaining.length > 0) {
+              await loadGraph(remaining[0].id, true);
+            }
+            showToast('Silsilah berhasil dihapus.');
+          }}
         />
       )}
     </div>

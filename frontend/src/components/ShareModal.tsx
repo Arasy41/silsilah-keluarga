@@ -97,16 +97,17 @@ export function ShareModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="max-h-[85dvh] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <Share2 className="h-4 w-4 text-indigo-600" />
-            <h2 className="text-sm font-bold text-slate-900">Bagikan &amp; Kolaborasi — {tree.name}</h2>
+          <div className="flex min-w-0 items-center gap-2 pr-2">
+            <Share2 className="h-4 w-4 shrink-0 text-indigo-600" />
+            <h2 className="truncate text-sm font-bold text-slate-900">Bagikan &amp; Kolaborasi — {tree.name}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Tutup Modal Bagikan"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:h-8 md:w-8"
           >
             <X className="h-4 w-4" />
           </button>
@@ -191,7 +192,7 @@ export function ShareModal({
                     readOnly
                     value={shareUrl}
                     onClick={(e) => (e.target as HTMLInputElement).select()}
-                    className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-[11px] text-slate-700 outline-none"
+                    className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-base text-slate-700 outline-none md:min-h-0 md:text-[11px]"
                   />
                   <button
                     type="button"

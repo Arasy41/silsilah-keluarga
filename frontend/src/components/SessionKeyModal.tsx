@@ -62,7 +62,7 @@ export function SessionKeyModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="max-h-[85dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-indigo-600" />
@@ -89,7 +89,7 @@ export function SessionKeyModal({
                 readOnly
                 value={ownerId}
                 onClick={(e) => (e.target as HTMLInputElement).select()}
-                className="min-w-0 flex-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-2 font-mono text-[11px] text-slate-800 outline-none"
+                className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-2 font-mono text-base text-slate-800 outline-none md:min-h-0 md:text-[11px]"
               />
               <button
                 type="button"
@@ -130,7 +130,7 @@ export function SessionKeyModal({
               value={restoreInput}
               onChange={(e) => setRestoreInput(e.target.value)}
               placeholder="Tempel Kunci Sesi (UUID v4)..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 font-mono text-base text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 md:text-xs"
             />
             <button
               type="submit"
