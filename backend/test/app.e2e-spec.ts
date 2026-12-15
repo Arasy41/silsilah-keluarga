@@ -1,11 +1,16 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import * as crypto from 'crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 
 describe('SilsilahKu API Integration (e2e)', () => {
   let app: INestApplication;
+  const ownerA = crypto.randomUUID();
+  const ownerB = crypto.randomUUID();
+
   let createdTreeId: string;
+  let demoTreeId: string;
   let person1Id: string;
   let person2Id: string;
   let childId: string;
@@ -32,23 +37,39 @@ describe('SilsilahKu API Integration (e2e)', () => {
 
   afterAll(async () => {
     if (createdTreeId) {
-      await request(app.getHttpServer()).delete(`/api/trees/${createdTreeId}`);
+      await request(app.getHttpServer())
+        .delete(`/api/trees/${createdTreeId}`)
+        .set('x-owner-id', ownerA);
+    }
+    if (demoTreeId) {
+      await request(app.getHttpServer())
+        .delete(`/api/trees/${demoTreeId}`)
+        .set('x-owner-id', ownerB);
     }
     await app.close();
   });
 
-  it('GET /api/trees returns seeded family tree', async () => {
-    const res = await request(app.getHttpServer()).get('/api/trees').expect(200);
-    expect(Array.isArray(res.body)).toBe(true);
-    expect(res.body.length).toBeGreaterThanOrEqual(1);
-    const seeded = res.body.find((t: { name: string }) => t.name === 'Keluarga Besar Bani Ahmad');
-    expect(seeded).toBeDefined();
-    expect(seeded.person_count).toBe(10);
+  it('rejects workspace requests without valid x-owner-id with HTTP 401', async () => {
+    await request(app.getHttpServer()).get('/api/trees').expect(401);
+    await request(app.getHttpServer())
+      .get('/api/trees')
+      .set('x-owner-id', 'not-a-valid-uuid')
+      .expect(401);
   });
 
-  it('POST /api/trees creates a new workspace', async () => {
+  it('GET /api/trees returns empty list for a brand new owner_id', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/trees')
+      .set('x-owner-id', ownerA)
+      .expect(200);
+    expect(Array.isArray(res.body)).toBe(true);
+    expect(res.body).toHaveLength(0);
+  });
+
+  it('POST /api/trees creates a new workspace owned by x-owner-id', async () => {
     const res = await request(app.getHttpServer())
       .post('/api/trees')
+      .set('x-owner-id', ownerA)
       .send({
         name: 'Keluarga Uji Integrasi',
         description: 'Tree sementara untuk e2e test',
@@ -59,15 +80,60 @@ describe('SilsilahKu API Integration (e2e)', () => {
 
     expect(res.body.id).toBeDefined();
     expect(res.body.name).toBe('Keluarga Uji Integrasi');
+    expect(res.body.owner_id).toBe(ownerA);
     expect(res.body.share_token).toBeDefined();
     createdTreeId = res.body.id;
     shareToken = res.body.share_token;
   });
 
+  it('isolates trees between ownerA and ownerB and returns HTTP 403 on cross-owner access', async () => {
+    const listB = await request(app.getHttpServer())
+      .get('/api/trees')
+      .set('x-owner-id', ownerB)
+      .expect(200);
+    expect(listB.body.some((t: { id: string }) => t.id === createdTreeId)).toBe(false);
+
+    await request(app.getHttpServer())
+      .get(`/api/trees/${createdTreeId}/graph`)
+      .set('x-owner-id', ownerB)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .patch(`/api/trees/${createdTreeId}`)
+      .set('x-owner-id', ownerB)
+      .send({ name: 'Dibajak' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .delete(`/api/trees/${createdTreeId}`)
+      .set('x-owner-id', ownerB)
+      .expect(403);
+  });
+
+  it('POST /api/trees/demo creates a 3-generation demo tree for ownerB', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/trees/demo')
+      .set('x-owner-id', ownerB)
+      .expect(201);
+
+    expect(res.body.id).toBeDefined();
+    expect(res.body.owner_id).toBe(ownerB);
+    expect(res.body.person_count).toBe(10);
+    expect(res.body.union_count).toBe(3);
+    demoTreeId = res.body.id;
+
+    const graphRes = await request(app.getHttpServer())
+      .get(`/api/trees/${demoTreeId}/graph`)
+      .set('x-owner-id', ownerB)
+      .expect(200);
+    expect(graphRes.body.persons).toHaveLength(10);
+    expect(graphRes.body.unions).toHaveLength(3);
+  });
+
   it('POST /api/trees/:treeId/persons creates person with NIK auto-fill & hashing without leaking raw NIK', async () => {
-    // Valid male NIK: 3273011508901234 -> MALE, 1990-08-15, last4: 1234
     const res = await request(app.getHttpServer())
       .post(`/api/trees/${createdTreeId}/persons`)
+      .set('x-owner-id', ownerA)
       .send({
         full_name: 'Fajar Nugroho',
         nik: '3273011508901234',
@@ -79,7 +145,6 @@ describe('SilsilahKu API Integration (e2e)', () => {
     expect(res.body.birth_date).toBe('1990-08-15');
     expect(res.body.nik_last4).toBe('1234');
     expect(res.body.has_nik).toBe(true);
-    // Ensure raw NIK and hash are never returned
     expect(res.body.nik).toBeUndefined();
     expect(res.body.nik_hash).toBeUndefined();
     expect(JSON.stringify(res.body)).not.toContain('3273011508901234');
@@ -87,9 +152,9 @@ describe('SilsilahKu API Integration (e2e)', () => {
   });
 
   it('POST /api/trees/:treeId/persons creates second person with female +40 NIK', async () => {
-    // Valid female NIK: day 20 + 40 = 60, month 03, year 1992 -> FEMALE, 1992-03-20
     const res = await request(app.getHttpServer())
       .post(`/api/trees/${createdTreeId}/persons`)
+      .set('x-owner-id', ownerA)
       .send({
         full_name: 'Sari Wulandari',
         nik: '3273016003925678',
@@ -105,6 +170,7 @@ describe('SilsilahKu API Integration (e2e)', () => {
   it('POST /api/trees/:treeId/unions creates marriage union between two persons', async () => {
     const res = await request(app.getHttpServer())
       .post(`/api/trees/${createdTreeId}/unions`)
+      .set('x-owner-id', ownerA)
       .send({
         partner1_id: person1Id,
         partner2_id: person2Id,
@@ -121,6 +187,7 @@ describe('SilsilahKu API Integration (e2e)', () => {
   it('POST /api/trees/:treeId/persons attaches child directly to union_id', async () => {
     const res = await request(app.getHttpServer())
       .post(`/api/trees/${createdTreeId}/persons`)
+      .set('x-owner-id', ownerA)
       .send({
         full_name: 'Bima Nugroho',
         gender: 'MALE',
@@ -140,6 +207,7 @@ describe('SilsilahKu API Integration (e2e)', () => {
   it('GET /api/trees/:treeId/graph returns persons, unions, union_children without raw NIK', async () => {
     const res = await request(app.getHttpServer())
       .get(`/api/trees/${createdTreeId}/graph`)
+      .set('x-owner-id', ownerA)
       .expect(200);
 
     expect(res.body.tree.id).toBe(createdTreeId);
@@ -152,6 +220,7 @@ describe('SilsilahKu API Integration (e2e)', () => {
   it('GET /api/trees/:treeId/relationship computes kinship accurately', async () => {
     const res = await request(app.getHttpServer())
       .get(`/api/trees/${createdTreeId}/relationship`)
+      .set('x-owner-id', ownerA)
       .query({ personA: person1Id, personB: childId })
       .expect(200);
 
@@ -163,6 +232,7 @@ describe('SilsilahKu API Integration (e2e)', () => {
   it('PATCH /api/persons/:id updates person details', async () => {
     const res = await request(app.getHttpServer())
       .patch(`/api/persons/${childId}`)
+      .set('x-owner-id', ownerA)
       .send({
         nickname: 'Dek Bima',
         notes: 'Suka menggambar',
@@ -174,9 +244,9 @@ describe('SilsilahKu API Integration (e2e)', () => {
   });
 
   it('GET /api/persons/check-nik-match finds matching NIK across discoverable trees', async () => {
-    // Seeded tree has H. Ahmad Wijaya with NIK 3273011205450001 and is_discoverable=true
     const res = await request(app.getHttpServer())
       .get('/api/persons/check-nik-match')
+      .set('x-owner-id', ownerA)
       .query({ nik: '3273011205450001', excludeTreeId: createdTreeId })
       .expect(200);
 
@@ -188,26 +258,27 @@ describe('SilsilahKu API Integration (e2e)', () => {
   it('DELETE /api/persons/:id deletes person cleanly', async () => {
     const res = await request(app.getHttpServer())
       .delete(`/api/persons/${childId}`)
+      .set('x-owner-id', ownerA)
       .expect(200);
 
     expect(res.body.deleted).toBe(true);
 
     const graphRes = await request(app.getHttpServer())
       .get(`/api/trees/${createdTreeId}/graph`)
+      .set('x-owner-id', ownerA)
       .expect(200);
     expect(graphRes.body.persons).toHaveLength(2);
     expect(graphRes.body.union_children).toHaveLength(0);
   });
 
-  it('Share token blocks PRIVATE, allows read-only on LINK_ONLY, and allows collaborative edit on LINK_EDIT', async () => {
-    // 1. PRIVATE blocks share lookup
+  it('Share token works WITHOUT x-owner-id: blocks PRIVATE, read-only LINK_ONLY, collaborative LINK_EDIT', async () => {
     await request(app.getHttpServer())
       .get(`/api/trees/share/${shareToken}`)
       .expect(403);
 
-    // 2. Switch to LINK_ONLY -> lookup succeeds with access_mode VIEW, writes blocked
     await request(app.getHttpServer())
       .patch(`/api/trees/${createdTreeId}`)
+      .set('x-owner-id', ownerA)
       .send({ privacy: 'LINK_ONLY' })
       .expect(200);
 
@@ -222,9 +293,9 @@ describe('SilsilahKu API Integration (e2e)', () => {
       .send({ full_name: 'Guest Blocked', gender: 'MALE' })
       .expect(403);
 
-    // 3. Switch to LINK_EDIT -> lookup succeeds with access_mode EDIT, guest can add/edit/delete without login
     await request(app.getHttpServer())
       .patch(`/api/trees/${createdTreeId}`)
+      .set('x-owner-id', ownerA)
       .send({ privacy: 'LINK_EDIT' })
       .expect(200);
 
@@ -240,22 +311,20 @@ describe('SilsilahKu API Integration (e2e)', () => {
       .expect(201);
     expect(guestCreated.body.full_name).toBe('Kolaborator Tamu');
 
-    // Guest cannot change tree privacy via share token
     await request(app.getHttpServer())
       .patch(`/api/trees/${createdTreeId}`)
       .set('x-share-token', shareToken)
       .send({ privacy: 'PRIVATE' })
       .expect(403);
 
-    // Guest can delete the person they added
     await request(app.getHttpServer())
       .delete(`/api/persons/${guestCreated.body.id}`)
       .set('x-share-token', shareToken)
       .expect(200);
 
-    // 4. Rotate share token invalidates old token
     const rotated = await request(app.getHttpServer())
       .post(`/api/trees/${createdTreeId}/rotate-share-token`)
+      .set('x-owner-id', ownerA)
       .expect(201);
     expect(rotated.body.share_token).not.toBe(shareToken);
 

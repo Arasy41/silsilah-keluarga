@@ -144,7 +144,12 @@ function PersonNodeComponent({ data }: NodeProps<PersonFlowNode>) {
           )}
         </div>
         {person.nickname && (
-          <p className="truncate text-[10px] text-slate-500">&ldquo;{person.nickname}&rdquo;</p>
+          <p
+            className="truncate text-[11px] font-medium italic leading-tight text-slate-600"
+            title={person.nickname}
+          >
+            &ldquo;{person.nickname}&rdquo;
+          </p>
         )}
         <p className="mt-0.5 truncate text-[10px] font-medium text-slate-500">
           {getLifespan(person)}

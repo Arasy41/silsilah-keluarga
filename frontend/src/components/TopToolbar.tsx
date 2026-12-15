@@ -3,6 +3,7 @@ import {
   Download,
   Eye,
   GitBranch,
+  KeyRound,
   Lock,
   Plus,
   Search,
@@ -32,6 +33,7 @@ interface TopToolbarProps {
   onExportPng: () => void;
   isExporting: boolean;
   onOpenShareModal: () => void;
+  onOpenSessionModal: () => void;
 }
 
 export function TopToolbar({
@@ -52,6 +54,7 @@ export function TopToolbar({
   onExportPng,
   isExporting,
   onOpenShareModal,
+  onOpenSessionModal,
 }: TopToolbarProps) {
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -139,7 +142,7 @@ export function TopToolbar({
                 type="button"
                 onClick={onOpenCreateTree}
                 title="Buat Pohon Keluarga Baru"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 md:min-h-[32px]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Pohon Baru</span>
@@ -152,7 +155,7 @@ export function TopToolbar({
               type="button"
               onClick={onOpenShareModal}
               title="Pengaturan Berbagi & Salin Link"
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${privacyBadge.cls}`}
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition md:min-h-[32px] ${privacyBadge.cls}`}
             >
               <Share2 className="h-3.5 w-3.5" />
               <span>Bagikan</span>
@@ -224,7 +227,19 @@ export function TopToolbar({
       </div>
 
       {/* Right: Live Presence & Actions */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {!isShareMode && (
+          <button
+            type="button"
+            onClick={onOpenSessionModal}
+            title="Lihat atau Pulihkan Kunci Sesi Workspace"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 md:min-h-[32px]"
+          >
+            <KeyRound className="h-3.5 w-3.5 text-indigo-600" />
+            <span>Kunci Sesi</span>
+          </button>
+        )}
+
         {/* Collaborator Presence Pill */}
         <div className="relative">
           <button
@@ -234,7 +249,7 @@ export function TopToolbar({
               setPresenceOpen((v) => !v);
             }}
             title="Kolaborator aktif di bagan ini (klik untuk ubah nama tampilan Anda)"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 md:min-h-[32px]"
           >
             <span
               className={`h-2 w-2 rounded-full ${
@@ -329,7 +344,7 @@ export function TopToolbar({
           type="button"
           onClick={onOpenRelationshipModal}
           disabled={persons.length < 2}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px]"
         >
           <GitBranch className="h-3.5 w-3.5" />
           Cek Hubungan
@@ -339,7 +354,7 @@ export function TopToolbar({
           type="button"
           onClick={onExportPng}
           disabled={isExporting || persons.length === 0}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px]"
         >
           {isExporting ? (
             <Sparkles className="h-3.5 w-3.5 animate-spin" />

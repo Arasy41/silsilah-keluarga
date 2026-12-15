@@ -12,6 +12,7 @@ import {
   Union,
   UnionStatus,
 } from '../types/family';
+import { getOrCreateOwnerId } from '../lib/session';
 
 const rawApiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const API_BASE = rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`;
@@ -23,10 +24,14 @@ export function setApiShareToken(token: string | null) {
 }
 
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const authHeaders: Record<string, string> = activeShareToken
+    ? { 'x-share-token': activeShareToken }
+    : { 'x-owner-id': getOrCreateOwnerId() };
+
   const res = await fetch(`${API_BASE}${path}`, {
     headers: {
       'Content-Type': 'application/json',
-      ...(activeShareToken ? { 'x-share-token': activeShareToken } : {}),
+      ...authHeaders,
       ...(init?.headers ?? {}),
     },
     ...init,
@@ -96,6 +101,11 @@ export const api = {
     apiRequest<FamilyTree>('/trees', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  createDemoTree: () =>
+    apiRequest<FamilyTree>('/trees/demo', {
+      method: 'POST',
     }),
 
   updateTree: (

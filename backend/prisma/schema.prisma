@@ -46,6 +46,7 @@ model Tree {
   persons Person[]
   unions  Union[]
 
+  @@index([ownerId], map: "idx_trees_owner_id")
   @@map("trees")
 }
 

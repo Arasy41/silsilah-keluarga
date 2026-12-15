@@ -265,31 +265,46 @@ export function PersonDrawer({
   };
 
   return (
-    <aside className="z-30 flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl sm:w-[400px]">
-      {/* Drawer Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-        <div className="flex items-center gap-2 min-w-0">
-          {isAddMode && selectedPerson && (
-            <button
-              type="button"
-              onClick={() => onChangeMode('DETAIL')}
-              className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-              title="Kembali ke Detail"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-          )}
-          <h2 className="truncate text-sm font-bold text-slate-900">{modeTitle[mode]}</h2>
+    <>
+      {/* Mobile backdrop for bottom sheet */}
+      <div
+        onClick={onClose}
+        className="fixed inset-0 z-40 bg-slate-900/40 md:hidden"
+        aria-hidden="true"
+      />
+      <aside
+        data-testid="person-drawer"
+        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85vh] w-full flex-col rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl md:static md:inset-auto md:z-30 md:h-full md:max-h-none md:w-[400px] md:max-w-md md:rounded-none md:border-t-0 md:border-l"
+      >
+        {/* Mobile bottom-sheet drag handle */}
+        <div className="flex justify-center pt-2 md:hidden">
+          <span className="h-1 w-10 rounded-full bg-slate-300" />
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-          aria-label="Tutup Panel"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+
+        {/* Drawer Header */}
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            {isAddMode && selectedPerson && (
+              <button
+                type="button"
+                onClick={() => onChangeMode('DETAIL')}
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 md:min-h-[32px] md:min-w-[32px]"
+                title="Kembali ke Detail"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            )}
+            <h2 className="truncate text-sm font-bold text-slate-900">{modeTitle[mode]}</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 md:min-h-[32px] md:min-w-[32px]"
+            aria-label="Tutup Panel"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
@@ -352,21 +367,21 @@ export function PersonDrawer({
                   <button
                     type="button"
                     onClick={() => onChangeMode('ADD_PARENT')}
-                    className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
                   >
                     <Users className="h-4 w-4" />+ Orang Tua
                   </button>
                   <button
                     type="button"
                     onClick={() => onChangeMode('ADD_PARTNER')}
-                    className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
+                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
                   >
                     <Heart className="h-4 w-4" />+ Pasangan
                   </button>
                   <button
                     type="button"
                     onClick={() => onChangeMode('ADD_CHILD')}
-                    className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
+                    className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
                   >
                     <Baby className="h-4 w-4" />+ Anak
                   </button>
@@ -723,7 +738,7 @@ export function PersonDrawer({
           <button
             type="submit"
             disabled={submitting}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
+            className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
           >
             <UserPlus className="h-4 w-4" />
             {submitting
@@ -742,20 +757,20 @@ export function PersonDrawer({
               <button
                 type="button"
                 onClick={handlePrepareDelete}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Hapus Individu
+                Hapus Anggota
               </button>
             ) : (
               <div className="space-y-2.5 rounded-xl border border-rose-300 bg-rose-50 p-3">
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
                   <div className="text-xs text-rose-900">
-                    <p className="font-bold">Konfirmasi Penghapusan</p>
+                    <p className="font-bold">Konfirmasi Hapus {selectedPerson.full_name}</p>
                     <p className="mt-1">
                       {deleteImpact?.warning ??
-                        `Hapus ${selectedPerson.full_name} dari pohon keluarga ini?`}
+                        `Yakin ingin menghapus ${selectedPerson.full_name}? Data biodata dan relasi yang terhubung dengannya akan ikut terdampak.`}
                     </p>
                   </div>
                 </div>
@@ -763,7 +778,7 @@ export function PersonDrawer({
                   <button
                     type="button"
                     onClick={() => setConfirmingDelete(false)}
-                    className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+                    className="min-h-[44px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
                   >
                     Batal
                   </button>
@@ -771,7 +786,7 @@ export function PersonDrawer({
                     type="button"
                     onClick={handleConfirmDelete}
                     disabled={submitting}
-                    className="flex-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                    className="min-h-[44px] flex-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
                   >
                     Ya, Hapus
                   </button>
@@ -782,5 +797,6 @@ export function PersonDrawer({
         )}
       </div>
     </aside>
+    </>
   );
 }

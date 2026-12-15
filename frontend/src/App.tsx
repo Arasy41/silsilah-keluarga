@@ -11,8 +11,16 @@ import {
   useReactFlow,
 } from '@xyflow/react';
 import { toPng } from 'html-to-image';
-import { Lock, Maximize2, Plus, RefreshCw } from 'lucide-react';
+import { KeyRound, Lock, Maximize2, Plus, RefreshCw, X } from 'lucide-react';
 import { api, setApiShareToken } from './services/api';
+import {
+  dismissSessionBanner,
+  getOrCreateOwnerId,
+  isSessionBannerDismissed,
+  isSessionKeyBackedUp,
+  markSessionKeyBackedUp,
+  setOwnerId as persistOwnerId,
+} from './lib/session';
 import {
   CollaboratorPresence,
   DrawerMode,
@@ -34,7 +42,9 @@ import { PersonDrawer } from './components/PersonDrawer';
 import { RelationshipModal } from './components/RelationshipModal';
 import { CreateTreeModal } from './components/CreateTreeModal';
 import { ShareModal } from './components/ShareModal';
+import { SessionKeyModal } from './components/SessionKeyModal';
 import { EmptyTreeState } from './components/EmptyTreeState';
+import { WorkspaceEmptyState } from './components/WorkspaceEmptyState';
 
 const nodeTypes = {
   person: PersonNode,
@@ -55,11 +65,16 @@ function FamilyCanvasApp() {
   const [shareToken] = useState<string | null>(extractInitialShareToken);
   const isShareMode = Boolean(shareToken);
 
+  const [ownerId, setOwnerIdState] = useState<string>(() => getOrCreateOwnerId());
+  const [sessionBackedUp, setSessionBackedUp] = useState<boolean>(() => isSessionKeyBackedUp());
+  const [bannerDismissed, setBannerDismissed] = useState<boolean>(() => isSessionBannerDismissed());
+
   const [trees, setTrees] = useState<FamilyTree[]>([]);
   const [activeTreeId, setActiveTreeId] = useState<string | null>(null);
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [shareAccessMode, setShareAccessMode] = useState<'VIEW' | 'EDIT'>('EDIT');
   const [loading, setLoading] = useState(true);
+  const [loadingDemo, setLoadingDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
@@ -71,6 +86,7 @@ function FamilyCanvasApp() {
   const [relationshipModalOpen, setRelationshipModalOpen] = useState(false);
   const [createTreeModalOpen, setCreateTreeModalOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -80,6 +96,8 @@ function FamilyCanvasApp() {
   reactFlowRef.current = reactFlow;
 
   const canEdit = !isShareMode || shareAccessMode === 'EDIT';
+  const showSessionReminderBanner =
+    !isShareMode && trees.length >= 1 && !sessionBackedUp && !bannerDismissed;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -95,6 +113,7 @@ function FamilyCanvasApp() {
       setActiveTreeId((prev) => (prev && list.some((t) => t.id === prev) ? prev : list[0].id));
     } else {
       setActiveTreeId(null);
+      setGraph(null);
     }
     return list;
   }, []);
@@ -111,7 +130,7 @@ function FamilyCanvasApp() {
     return data;
   }, []);
 
-  // Initial load (supports both workspace mode and /share/:token mode without login)
+  // Initial load (supports both isolated workspace mode and /share/:token mode without login)
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -189,7 +208,7 @@ function FamilyCanvasApp() {
     onRemoteGraphUpdate: handleRemoteGraphUpdate,
   });
 
-  // Lightweight fallback polling when collaborative mode is active (handles offline/local Docker or missed WS events)
+  // Lightweight fallback polling when collaborative mode is active
   useEffect(() => {
     if (!activeTreeId || loading || error || !graph) return;
     if (graph.tree.privacy !== 'LINK_EDIT' && !isShareMode) return;
@@ -234,6 +253,45 @@ function FamilyCanvasApp() {
       await loadGraph(treeId, true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat pohon keluarga.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLoadDemoTree = async () => {
+    setLoadingDemo(true);
+    setError(null);
+    try {
+      const created = await api.createDemoTree();
+      await loadTrees(created.id);
+      await loadGraph(created.id, true);
+      showToast('Contoh silsilah 3 generasi berhasil dimuat.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat contoh silsilah.');
+    } finally {
+      setLoadingDemo(false);
+    }
+  };
+
+  const handleRestoreSession = async (nextOwnerId: string) => {
+    const saved = persistOwnerId(nextOwnerId);
+    setOwnerIdState(saved);
+    setBannerDismissed(false);
+    setSelectedPersonId(null);
+    setDrawerOpen(false);
+    setFocusPersonId(null);
+    setHighlightedPersonIds(new Set());
+
+    setLoading(true);
+    try {
+      const list = await loadTrees();
+      if (list.length > 0) {
+        await loadGraph(list[0].id, true);
+        showToast(`Sesi dipulihkan: ${list.length} silsilah ditemukan.`);
+      } else {
+        setGraph(null);
+        showToast('Sesi dipindahkan. Workspace untuk kunci ini masih kosong.');
+      }
     } finally {
       setLoading(false);
     }
@@ -397,7 +455,40 @@ function FamilyCanvasApp() {
         onExportPng={handleExportPng}
         isExporting={isExporting}
         onOpenShareModal={() => setShareModalOpen(true)}
+        onOpenSessionModal={() => setSessionModalOpen(true)}
       />
+
+      {/* Subtle Session Key Backup Reminder Banner */}
+      {showSessionReminderBanner && (
+        <div className="z-30 flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+            <span>
+              Simpan Kunci Sesi Anda agar silsilah tidak hilang jika ganti HP atau hapus cache browser.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSessionModalOpen(true)}
+              className="min-h-[32px] rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-amber-700"
+            >
+              Lihat Kunci Sesi
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                dismissSessionBanner();
+                setBannerDismissed(true);
+              }}
+              aria-label="Tutup pengingat kunci sesi"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-amber-700 hover:bg-amber-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="relative flex flex-1 overflow-hidden">
         {/* Main Canvas Area */}
@@ -416,20 +507,26 @@ function FamilyCanvasApp() {
               {isShareMode ? (
                 <a
                   href="/"
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                  className="inline-flex min-h-[44px] items-center rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
                   Buka Workspace Utama
                 </a>
               ) : (
                 <button
                   type="button"
-                  onClick={() => activeTreeId && loadGraph(activeTreeId, true)}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white"
+                  onClick={() => (activeTreeId ? loadGraph(activeTreeId, true) : loadTrees())}
+                  className="min-h-[44px] rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white"
                 >
                   Coba Lagi
                 </button>
               )}
             </div>
+          ) : !isShareMode && trees.length === 0 ? (
+            <WorkspaceEmptyState
+              onCreateTree={() => setCreateTreeModalOpen(true)}
+              onLoadDemo={handleLoadDemoTree}
+              loadingDemo={loadingDemo}
+            />
           ) : !graph || graph.persons.length === 0 ? (
             <EmptyTreeState
               treeName={activeTree?.name ?? 'Pohon Keluarga'}
@@ -461,6 +558,7 @@ function FamilyCanvasApp() {
               <Background color="#cbd5e1" gap={20} size={1} />
               <Controls showInteractive={false} />
               <MiniMap
+                className="hidden sm:block"
                 pannable
                 zoomable
                 nodeColor={(n) => {
@@ -501,10 +599,10 @@ function FamilyCanvasApp() {
                   <button
                     type="button"
                     onClick={() => reactFlowRef.current.fitView({ padding: 0.2, duration: 400 })}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-md transition hover:bg-slate-50"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-md transition hover:bg-slate-50"
                   >
                     <Maximize2 className="h-3.5 w-3.5" />
-                    Fit to Screen
+                    <span className="hidden sm:inline">Fit to Screen</span>
                   </button>
                   {canEdit && (
                     <button
@@ -514,7 +612,7 @@ function FamilyCanvasApp() {
                         setDrawerMode('ADD_ROOT');
                         setDrawerOpen(true);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-md transition hover:bg-indigo-700"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-md transition hover:bg-indigo-700"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Tambah Anggota
@@ -536,7 +634,7 @@ function FamilyCanvasApp() {
           )}
         </main>
 
-        {/* Right Side Drawer */}
+        {/* Right Side Drawer (Desktop) / Bottom Sheet (Mobile) */}
         <PersonDrawer
           isOpen={drawerOpen}
           mode={canEdit ? drawerMode : 'DETAIL'}
@@ -596,6 +694,21 @@ function FamilyCanvasApp() {
           onClose={() => setShareModalOpen(false)}
           onChangePrivacy={handleChangePrivacy}
           onRotateShareToken={handleRotateShareToken}
+        />
+      )}
+
+      {/* Session Key Backup & Restore Modal */}
+      {!isShareMode && (
+        <SessionKeyModal
+          isOpen={sessionModalOpen}
+          ownerId={ownerId}
+          onClose={() => setSessionModalOpen(false)}
+          onCopiedKey={() => {
+            markSessionKeyBackedUp();
+            setSessionBackedUp(true);
+            showToast('Kunci Sesi tersalin ke clipboard.');
+          }}
+          onRestoreSession={handleRestoreSession}
         />
       )}
     </div>

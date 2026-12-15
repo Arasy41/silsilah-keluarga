@@ -10,6 +10,11 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import {
+  AllowShareToken,
+  OwnerId,
+  PublicShare,
+} from '../common/workspace-auth.guard';
 import { TreesService } from './trees.service';
 import { CreateTreeDto } from './dto/create-tree.dto';
 import { UpdateTreeDto } from './dto/update-tree.dto';
@@ -19,15 +24,21 @@ export class TreesController {
   constructor(private readonly treesService: TreesService) {}
 
   @Get()
-  findAll() {
-    return this.treesService.findAll();
+  findAll(@OwnerId() ownerId: string) {
+    return this.treesService.findAll(ownerId);
   }
 
   @Post()
-  create(@Body() dto: CreateTreeDto) {
-    return this.treesService.create(dto);
+  create(@Body() dto: CreateTreeDto, @OwnerId() ownerId: string) {
+    return this.treesService.create(dto, ownerId);
   }
 
+  @Post('demo')
+  createDemo(@OwnerId() ownerId: string) {
+    return this.treesService.createDemo(ownerId);
+  }
+
+  @PublicShare()
   @Get('share/:shareToken')
   findByShareToken(@Param('shareToken') shareToken: string) {
     return this.treesService.findByShareToken(shareToken);
@@ -36,51 +47,60 @@ export class TreesController {
   @Post(':treeId/rotate-share-token')
   rotateShareToken(
     @Param('treeId', new ParseUUIDPipe()) treeId: string,
+    @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.treesService.rotateShareToken(treeId, shareToken);
+    return this.treesService.rotateShareToken(treeId, ownerId, shareToken);
   }
 
+  @AllowShareToken()
   @Get(':treeId')
   findOne(
     @Param('treeId', new ParseUUIDPipe()) treeId: string,
+    @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.treesService.findOne(treeId, shareToken);
+    return this.treesService.findOne(treeId, ownerId, shareToken);
   }
 
   @Patch(':treeId')
   update(
     @Param('treeId', new ParseUUIDPipe()) treeId: string,
     @Body() dto: UpdateTreeDto,
+    @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.treesService.update(treeId, dto, shareToken);
+    return this.treesService.update(treeId, dto, ownerId, shareToken);
   }
 
   @Delete(':treeId')
   remove(
     @Param('treeId', new ParseUUIDPipe()) treeId: string,
+    @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.treesService.remove(treeId, shareToken);
+    return this.treesService.remove(treeId, ownerId, shareToken);
   }
 
+  @AllowShareToken()
   @Get(':treeId/graph')
   getGraph(
     @Param('treeId', new ParseUUIDPipe()) treeId: string,
+    @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.treesService.getGraph(treeId, shareToken);
+    return this.treesService.getGraph(treeId, ownerId, shareToken);
   }
 
+  @AllowShareToken()
   @Get(':treeId/relationship')
   getRelationship(
     @Param('treeId', new ParseUUIDPipe()) treeId: string,
     @Query('personA') personA: string,
     @Query('personB') personB: string,
+    @OwnerId() ownerId?: string,
     @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.treesService.getRelationship(treeId, personA, personB, shareToken);
+    return this.treesService.getRelationship(treeId, personA, personB, ownerId, shareToken);
   }
 }

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { serializeUnion, serializeUnionChild } from '../common/serializers';
-import { assertShareAccess } from '../common/share-access';
+import { assertAccess } from '../common/share-access';
 import { CreateUnionDto } from './dto/create-union.dto';
 import { UpdateUnionDto } from './dto/update-union.dto';
 import { AddUnionChildDto } from './dto/add-union-child.dto';
@@ -21,8 +21,8 @@ function toDateOrNull(val?: string | null): Date | null | undefined {
 export class UnionsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(treeId: string, dto: CreateUnionDto, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { treeId, requireWrite: true });
+  async create(treeId: string, dto: CreateUnionDto, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, treeId, requireWrite: true });
     const tree = await this.prisma.tree.findUnique({ where: { id: treeId } });
     if (!tree) {
       throw new NotFoundException(`Pohon keluarga dengan ID ${treeId} tidak ditemukan.`);
@@ -57,8 +57,8 @@ export class UnionsService {
     return serializeUnion(union);
   }
 
-  async update(id: string, dto: UpdateUnionDto, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { unionId: id, requireWrite: true });
+  async update(id: string, dto: UpdateUnionDto, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, unionId: id, requireWrite: true });
     const existing = await this.prisma.union.findUnique({ where: { id } });
     if (!existing) {
       throw new NotFoundException(`Relasi pasangan dengan ID ${id} tidak ditemukan.`);
@@ -83,8 +83,8 @@ export class UnionsService {
     return serializeUnion(updated);
   }
 
-  async remove(id: string, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { unionId: id, requireWrite: true });
+  async remove(id: string, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, unionId: id, requireWrite: true });
     const existing = await this.prisma.union.findUnique({ where: { id } });
     if (!existing) {
       throw new NotFoundException(`Relasi pasangan dengan ID ${id} tidak ditemukan.`);
@@ -93,8 +93,8 @@ export class UnionsService {
     return { deleted: true, id };
   }
 
-  async addChild(unionId: string, dto: AddUnionChildDto, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { unionId, requireWrite: true });
+  async addChild(unionId: string, dto: AddUnionChildDto, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, unionId, requireWrite: true });
     const union = await this.prisma.union.findUnique({ where: { id: unionId } });
     if (!union) {
       throw new NotFoundException(`Relasi pasangan dengan ID ${unionId} tidak ditemukan.`);
@@ -128,8 +128,8 @@ export class UnionsService {
     return serializeUnionChild(link);
   }
 
-  async removeChild(unionId: string, childId: string, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { unionId, requireWrite: true });
+  async removeChild(unionId: string, childId: string, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, unionId, requireWrite: true });
     const existing = await this.prisma.unionChild.findUnique({
       where: { unionId_childId: { unionId, childId } },
     });

@@ -1,33 +1,21 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
-export interface ShareAccessContext {
+export interface AccessContext {
+  ownerId?: string;
+  shareToken?: string;
   treeId?: string;
   personId?: string;
   unionId?: string;
   requireWrite?: boolean;
 }
 
-export async function assertShareAccess(
+export async function assertAccess(
   prisma: PrismaService,
-  shareToken: string | undefined,
-  ctx: ShareAccessContext,
-): Promise<void> {
-  if (!shareToken || !shareToken.trim()) {
-    return;
-  }
-
-  const token = shareToken.trim();
-  const sharedTree = await prisma.tree.findUnique({ where: { shareToken: token } });
-  if (!sharedTree) {
-    throw new ForbiddenException('Tautan berbagi tidak valid.');
-  }
-
-  if (sharedTree.privacy === 'PRIVATE') {
-    throw new ForbiddenException('Pohon keluarga ini bersifat Private dan tidak dapat diakses via tautan.');
-  }
-
+  ctx: AccessContext,
+): Promise<string> {
   let targetTreeId = ctx.treeId;
+
   if (!targetTreeId && ctx.personId) {
     const person = await prisma.person.findUnique({
       where: { id: ctx.personId },
@@ -50,11 +38,45 @@ export async function assertShareAccess(
     targetTreeId = union.treeId;
   }
 
-  if (targetTreeId && targetTreeId !== sharedTree.id) {
-    throw new ForbiddenException('Tautan berbagi tidak berlaku untuk pohon keluarga ini.');
+  if (!targetTreeId) {
+    throw new NotFoundException('Pohon keluarga tidak ditemukan.');
   }
 
-  if (ctx.requireWrite && sharedTree.privacy !== 'LINK_EDIT') {
-    throw new ForbiddenException('Tautan ini hanya untuk melihat (Read-Only).');
+  if (ctx.shareToken && ctx.shareToken.trim().length > 0) {
+    const token = ctx.shareToken.trim();
+    const sharedTree = await prisma.tree.findUnique({ where: { shareToken: token } });
+    if (!sharedTree) {
+      throw new ForbiddenException('Tautan berbagi tidak valid.');
+    }
+    if (sharedTree.privacy === 'PRIVATE') {
+      throw new ForbiddenException(
+        'Pohon keluarga ini bersifat Private dan tidak dapat diakses via tautan.',
+      );
+    }
+    if (sharedTree.id !== targetTreeId) {
+      throw new ForbiddenException('Tautan berbagi tidak berlaku untuk pohon keluarga ini.');
+    }
+    if (ctx.requireWrite && sharedTree.privacy !== 'LINK_EDIT') {
+      throw new ForbiddenException('Tautan ini hanya untuk melihat (Read-Only).');
+    }
+    return targetTreeId;
   }
+
+  if (!ctx.ownerId) {
+    throw new UnauthorizedException('Header x-owner-id wajib disertakan.');
+  }
+
+  const tree = await prisma.tree.findUnique({
+    where: { id: targetTreeId },
+    select: { id: true, ownerId: true },
+  });
+  if (!tree) {
+    throw new NotFoundException(`Pohon keluarga dengan ID ${targetTreeId} tidak ditemukan.`);
+  }
+
+  if (tree.ownerId.toLowerCase() !== ctx.ownerId.toLowerCase()) {
+    throw new ForbiddenException('Anda tidak memiliki akses ke pohon keluarga ini.');
+  }
+
+  return targetTreeId;
 }

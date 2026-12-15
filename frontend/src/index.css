@@ -14,3 +14,10 @@ body,
 .react-flow__attribution {
   display: none;
 }
+
+@media (max-width: 767px) {
+  .react-flow__controls-button {
+    width: 44px !important;
+    height: 44px !important;
+  }
+}

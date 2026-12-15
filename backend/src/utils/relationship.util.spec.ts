@@ -82,7 +82,7 @@ describe('Relationship Finder Utility', () => {
 
     const aunt = findRelationship(persons, unions, unionChildren, 'dewi', 'andi');
     expect(aunt.relation_code).toBe('UNCLE_AUNT');
-    expect(aunt.label).toBe('Bibi');
+    expect(aunt.label).toBe('Tante');
 
     const nephew = findRelationship(persons, unions, unionChildren, 'rizky', 'budi');
     expect(nephew.relation_code).toBe('NIECE_NEPHEW');
@@ -96,7 +96,7 @@ describe('Relationship Finder Utility', () => {
     expect(cousin.sentence).toContain('Sepupu');
   });
 
-  it('detects in-law relationships (Mertua, Menantu, Ipar, Bibi Menikah)', () => {
+  it('detects in-law relationships (Mertua, Menantu, Ipar, Tante Menikah)', () => {
     const mertua = findRelationship(persons, unions, unionChildren, 'kakek', 'ratna');
     expect(mertua.relation_code).toBe('PARENT_IN_LAW');
     expect(mertua.label).toBe('Ayah Mertua');
@@ -109,9 +109,9 @@ describe('Relationship Finder Utility', () => {
     expect(ipar.relation_code).toBe('SIBLING_IN_LAW');
     expect(ipar.label).toBe('Ipar');
 
-    const bibiMenikah = findRelationship(persons, unions, unionChildren, 'ratna', 'rizky');
-    expect(bibiMenikah.relation_code).toBe('UNCLE_AUNT_IN_LAW');
-    expect(bibiMenikah.label).toBe('Bibi (Menikah)');
+    const tanteMenikah = findRelationship(persons, unions, unionChildren, 'ratna', 'rizky');
+    expect(tanteMenikah.relation_code).toBe('UNCLE_AUNT_IN_LAW');
+    expect(tanteMenikah.label).toBe('Tante (Menikah)');
   });
 
   it('handles disconnected persons gracefully', () => {

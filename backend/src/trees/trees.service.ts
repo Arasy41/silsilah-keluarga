@@ -12,8 +12,9 @@ import {
   serializeUnion,
   serializeUnionChild,
 } from '../common/serializers';
-import { assertShareAccess } from '../common/share-access';
+import { assertAccess } from '../common/share-access';
 import { findRelationship } from '../utils/relationship.util';
+import { createDemoTreeForOwner } from './demo-tree.helper';
 import { CreateTreeDto } from './dto/create-tree.dto';
 import { UpdateTreeDto } from './dto/update-tree.dto';
 
@@ -21,8 +22,9 @@ import { UpdateTreeDto } from './dto/update-tree.dto';
 export class TreesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll() {
+  async findAll(ownerId: string) {
     const trees = await this.prisma.tree.findMany({
+      where: { ownerId },
       orderBy: { createdAt: 'asc' },
       include: {
         _count: { select: { persons: true, unions: true } },
@@ -35,17 +37,26 @@ export class TreesService {
     }));
   }
 
-  async create(dto: CreateTreeDto) {
+  async create(dto: CreateTreeDto, ownerId: string) {
     const tree = await this.prisma.tree.create({
       data: {
         name: dto.name.trim(),
         description: dto.description?.trim() || null,
-        ownerId: dto.owner_id ?? crypto.randomUUID(),
+        ownerId,
         privacy: dto.privacy ?? 'PRIVATE',
         isDiscoverable: dto.is_discoverable ?? false,
       },
     });
     return serializeTree(tree);
+  }
+
+  async createDemo(ownerId: string) {
+    const tree = await this.prisma.$transaction((tx) => createDemoTreeForOwner(tx, ownerId));
+    return {
+      ...serializeTree(tree),
+      person_count: 10,
+      union_count: 3,
+    };
   }
 
   async findByShareToken(shareToken: string) {
@@ -59,18 +70,18 @@ export class TreesService {
       );
     }
 
-    const graph = await this.getGraph(tree.id);
+    const graph = await this.getGraph(tree.id, undefined, shareToken);
     return {
       ...graph,
       access_mode: tree.privacy === 'LINK_EDIT' ? ('EDIT' as const) : ('VIEW' as const),
     };
   }
 
-  async rotateShareToken(treeId: string, shareToken?: string) {
+  async rotateShareToken(treeId: string, ownerId?: string, shareToken?: string) {
     if (shareToken?.trim()) {
       throw new ForbiddenException('Hanya pemilik workspace yang dapat mereset tautan berbagi.');
     }
-    await this.findOne(treeId);
+    await assertAccess(this.prisma, { ownerId, treeId, requireWrite: true });
     const updated = await this.prisma.tree.update({
       where: { id: treeId },
       data: { shareToken: crypto.randomBytes(16).toString('hex') },
@@ -78,8 +89,8 @@ export class TreesService {
     return serializeTree(updated);
   }
 
-  async findOne(treeId: string, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { treeId, requireWrite: false });
+  async findOne(treeId: string, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, treeId, requireWrite: false });
     const tree = await this.prisma.tree.findUnique({ where: { id: treeId } });
     if (!tree) {
       throw new NotFoundException(`Pohon keluarga dengan ID ${treeId} tidak ditemukan.`);
@@ -87,13 +98,13 @@ export class TreesService {
     return serializeTree(tree);
   }
 
-  async update(treeId: string, dto: UpdateTreeDto, shareToken?: string) {
+  async update(treeId: string, dto: UpdateTreeDto, ownerId?: string, shareToken?: string) {
     if (shareToken?.trim()) {
       throw new ForbiddenException(
         'Hanya pemilik workspace yang dapat mengubah pengaturan atau privasi pohon.',
       );
     }
-    await this.findOne(treeId);
+    await assertAccess(this.prisma, { ownerId, treeId, requireWrite: true });
     const updated = await this.prisma.tree.update({
       where: { id: treeId },
       data: {
@@ -106,17 +117,17 @@ export class TreesService {
     return serializeTree(updated);
   }
 
-  async remove(treeId: string, shareToken?: string) {
+  async remove(treeId: string, ownerId?: string, shareToken?: string) {
     if (shareToken?.trim()) {
       throw new ForbiddenException('Hanya pemilik workspace yang dapat menghapus pohon keluarga.');
     }
-    await this.findOne(treeId);
+    await assertAccess(this.prisma, { ownerId, treeId, requireWrite: true });
     await this.prisma.tree.delete({ where: { id: treeId } });
     return { deleted: true, id: treeId };
   }
 
-  async getGraph(treeId: string, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { treeId, requireWrite: false });
+  async getGraph(treeId: string, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, treeId, requireWrite: false });
     const tree = await this.prisma.tree.findUnique({ where: { id: treeId } });
     if (!tree) {
       throw new NotFoundException(`Pohon keluarga dengan ID ${treeId} tidak ditemukan.`);
@@ -150,15 +161,16 @@ export class TreesService {
     };
   }
 
-  async getRelationship(treeId: string, personAId: string, personBId: string, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { treeId, requireWrite: false });
+  async getRelationship(
+    treeId: string,
+    personAId: string,
+    personBId: string,
+    ownerId?: string,
+    shareToken?: string,
+  ) {
+    await assertAccess(this.prisma, { ownerId, shareToken, treeId, requireWrite: false });
     if (!personAId || !personBId) {
       throw new BadRequestException('Parameter query personA dan personB wajib diisi.');
-    }
-
-    const tree = await this.prisma.tree.findUnique({ where: { id: treeId } });
-    if (!tree) {
-      throw new NotFoundException(`Pohon keluarga dengan ID ${treeId} tidak ditemukan.`);
     }
 
     const [persons, unions] = await Promise.all([

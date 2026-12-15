@@ -304,9 +304,9 @@ export function findRelationship(
       }
 
       // Uncle / Aunt
-      if (up === 1 && down === 2) return { code: 'UNCLE_AUNT', label: isMale ? 'Paman' : 'Bibi' };
+      if (up === 1 && down === 2) return { code: 'UNCLE_AUNT', label: isMale ? 'Paman' : 'Tante' };
       if (up === 1 && down === 3)
-        return { code: 'GREAT_UNCLE_AUNT', label: isMale ? 'Paman Buyut' : 'Bibi Buyut' };
+        return { code: 'GREAT_UNCLE_AUNT', label: isMale ? 'Paman Buyut' : 'Tante Buyut' };
 
       // Niece / Nephew
       if (up === 2 && down === 1) return { code: 'NIECE_NEPHEW', label: 'Keponakan' };
@@ -316,7 +316,7 @@ export function findRelationship(
       if (up === 2 && down === 2) return { code: 'COUSIN', label: 'Sepupu' };
       if (up === down && up > 2) return { code: 'COUSIN', label: `Sepupu ke-${up - 1}` };
       if (up === 2 && down === 3)
-        return { code: 'COUSIN_ONCE_REMOVED_UP', label: isMale ? 'Paman Sepupu' : 'Bibi Sepupu' };
+        return { code: 'COUSIN_ONCE_REMOVED_UP', label: isMale ? 'Paman Sepupu' : 'Tante Sepupu' };
       if (up === 3 && down === 2)
         return { code: 'COUSIN_ONCE_REMOVED_DOWN', label: 'Anak Sepupu' };
 
@@ -457,7 +457,7 @@ export function findRelationship(
   for (const pb of parentsB) {
     for (const uncleOrAunt of getSiblings(pb)) {
       if (spousesA.has(uncleOrAunt)) {
-        const label = isMale ? 'Paman (Menikah)' : 'Bibi (Menikah)';
+        const label = isMale ? 'Paman (Menikah)' : 'Tante (Menikah)';
         return makeResult(
           true,
           'UNCLE_AUNT_IN_LAW',
@@ -477,7 +477,7 @@ export function findRelationship(
         return makeResult(
           true,
           'NIECE_NEPHEW_IN_LAW',
-          'Keponakan (Pernikahan)',
+          'Keponakan',
           `${personA.fullName} adalah Keponakan (melalui pernikahan) dari ${personB.fullName}.`,
           -1,
           shortestPath,

@@ -6,7 +6,7 @@ import {
   serializeUnion,
   serializeUnionChild,
 } from '../common/serializers';
-import { assertShareAccess } from '../common/share-access';
+import { assertAccess } from '../common/share-access';
 import { hashNIK, parseNIK } from '../utils/nik.util';
 import { CreatePersonDto } from './dto/create-person.dto';
 import { UpdatePersonDto } from './dto/update-person.dto';
@@ -21,8 +21,8 @@ function toDateOrNull(val?: string | null): Date | null | undefined {
 export class PersonsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findOne(id: string, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { personId: id, requireWrite: false });
+  async findOne(id: string, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, personId: id, requireWrite: false });
     const person = await this.prisma.person.findUnique({ where: { id } });
     if (!person) {
       throw new NotFoundException(`Individu dengan ID ${id} tidak ditemukan.`);
@@ -30,8 +30,8 @@ export class PersonsService {
     return serializePerson(person);
   }
 
-  async create(treeId: string, dto: CreatePersonDto, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { treeId, requireWrite: true });
+  async create(treeId: string, dto: CreatePersonDto, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, treeId, requireWrite: true });
     const tree = await this.prisma.tree.findUnique({ where: { id: treeId } });
     if (!tree) {
       throw new NotFoundException(`Pohon keluarga dengan ID ${treeId} tidak ditemukan.`);
@@ -219,8 +219,8 @@ export class PersonsService {
     };
   }
 
-  async update(id: string, dto: UpdatePersonDto, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { personId: id, requireWrite: true });
+  async update(id: string, dto: UpdatePersonDto, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, personId: id, requireWrite: true });
     const existing = await this.prisma.person.findUnique({ where: { id } });
     if (!existing) {
       throw new NotFoundException(`Individu dengan ID ${id} tidak ditemukan.`);
@@ -264,8 +264,8 @@ export class PersonsService {
     return serializePerson(updated);
   }
 
-  async getDeleteImpact(id: string, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { personId: id, requireWrite: false });
+  async getDeleteImpact(id: string, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, personId: id, requireWrite: false });
     const person = await this.prisma.person.findUnique({ where: { id } });
     if (!person) {
       throw new NotFoundException(`Individu dengan ID ${id} tidak ditemukan.`);
@@ -306,9 +306,9 @@ export class PersonsService {
     };
   }
 
-  async remove(id: string, shareToken?: string) {
-    await assertShareAccess(this.prisma, shareToken, { personId: id, requireWrite: true });
-    const impact = await this.getDeleteImpact(id, shareToken);
+  async remove(id: string, ownerId?: string, shareToken?: string) {
+    await assertAccess(this.prisma, { ownerId, shareToken, personId: id, requireWrite: true });
+    const impact = await this.getDeleteImpact(id, ownerId, shareToken);
 
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       await tx.person.delete({ where: { id } });
@@ -327,7 +327,13 @@ export class PersonsService {
     };
   }
 
-  async checkNikMatch(nik?: string, personId?: string, excludeTreeId?: string) {
+  async checkNikMatch(
+    nik?: string,
+    personId?: string,
+    excludeTreeId?: string,
+    ownerId?: string,
+    shareToken?: string,
+  ) {
     let targetHash: string | null = null;
     let resolvedExcludeTreeId = excludeTreeId;
 
@@ -338,6 +344,7 @@ export class PersonsService {
       }
       targetHash = hashNIK(nik).nikHash;
     } else if (personId) {
+      await assertAccess(this.prisma, { ownerId, shareToken, personId, requireWrite: false });
       const person = await this.prisma.person.findUnique({ where: { id: personId } });
       if (!person) {
         throw new NotFoundException(`Individu dengan ID ${personId} tidak ditemukan.`);
