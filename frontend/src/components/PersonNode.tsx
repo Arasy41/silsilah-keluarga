@@ -1,13 +1,14 @@
 import { memo } from 'react';
 import { Handle, Node, NodeProps, Position } from '@xyflow/react';
 import { ShieldCheck } from 'lucide-react';
-import { Person } from '../types/family';
+import { CollaboratorPresence, Person } from '../types/family';
 
 export interface PersonNodeData extends Record<string, unknown> {
   person: Person;
   isSelected: boolean;
   isHighlighted: boolean;
   isRootFocus: boolean;
+  collaborator?: CollaboratorPresence | null;
 }
 
 export type PersonFlowNode = Node<PersonNodeData, 'person'>;
@@ -37,7 +38,7 @@ function getLifespan(person: Person): string {
 }
 
 function PersonNodeComponent({ data }: NodeProps<PersonFlowNode>) {
-  const { person, isSelected, isHighlighted, isRootFocus } = data;
+  const { person, isSelected, isHighlighted, isRootFocus, collaborator } = data;
   const isMale = person.gender === 'MALE';
   const isDeceased = !person.is_alive;
 
@@ -99,6 +100,15 @@ function PersonNodeComponent({ data }: NodeProps<PersonFlowNode>) {
       {isRootFocus && (
         <span className="absolute -top-2.5 left-2 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-white shadow-sm">
           Pusat
+        </span>
+      )}
+      {collaborator && (
+        <span
+          className="absolute -bottom-2.5 right-2 max-w-[120px] truncate rounded-full px-1.5 py-0.5 text-[9px] font-semibold text-white shadow-sm"
+          style={{ backgroundColor: collaborator.color }}
+          title={`${collaborator.name} sedang melihat node ini`}
+        >
+          {collaborator.name}
         </span>
       )}
 

@@ -12,6 +12,7 @@ export function serializeTree(tree: Tree) {
     description: tree.description,
     owner_id: tree.ownerId,
     privacy: tree.privacy,
+    share_token: tree.shareToken,
     is_discoverable: tree.isDiscoverable,
     created_at: tree.createdAt.toISOString(),
   };

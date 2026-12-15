@@ -11,21 +11,29 @@ import {
   useReactFlow,
 } from '@xyflow/react';
 import { toPng } from 'html-to-image';
-import { Maximize2, Plus, RefreshCw } from 'lucide-react';
-import { api } from './services/api';
-import { DrawerMode, FamilyTree, GraphResponse } from './types/family';
+import { Lock, Maximize2, Plus, RefreshCw } from 'lucide-react';
+import { api, setApiShareToken } from './services/api';
+import {
+  CollaboratorPresence,
+  DrawerMode,
+  FamilyTree,
+  GraphResponse,
+  TreePrivacy,
+} from './types/family';
 import {
   AppFlowNode,
   buildFamilyFlowLayout,
   CARD_HEIGHT,
   CARD_WIDTH,
 } from './utils/layoutAdapter';
+import { useRealtimeTree } from './utils/realtime';
 import { PersonNode } from './components/PersonNode';
 import { UnionNode } from './components/UnionNode';
 import { TopToolbar } from './components/TopToolbar';
 import { PersonDrawer } from './components/PersonDrawer';
 import { RelationshipModal } from './components/RelationshipModal';
 import { CreateTreeModal } from './components/CreateTreeModal';
+import { ShareModal } from './components/ShareModal';
 import { EmptyTreeState } from './components/EmptyTreeState';
 
 const nodeTypes = {
@@ -33,10 +41,24 @@ const nodeTypes = {
   union: UnionNode,
 };
 
+function extractInitialShareToken(): string | null {
+  const pathMatch = window.location.pathname.match(/^\/share\/([^/]+)\/?$/);
+  if (pathMatch?.[1]) {
+    return decodeURIComponent(pathMatch[1]);
+  }
+  const params = new URLSearchParams(window.location.search);
+  const queryToken = params.get('share');
+  return queryToken ? queryToken.trim() : null;
+}
+
 function FamilyCanvasApp() {
+  const [shareToken] = useState<string | null>(extractInitialShareToken);
+  const isShareMode = Boolean(shareToken);
+
   const [trees, setTrees] = useState<FamilyTree[]>([]);
   const [activeTreeId, setActiveTreeId] = useState<string | null>(null);
   const [graph, setGraph] = useState<GraphResponse | null>(null);
+  const [shareAccessMode, setShareAccessMode] = useState<'VIEW' | 'EDIT'>('EDIT');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,6 +70,7 @@ function FamilyCanvasApp() {
 
   const [relationshipModalOpen, setRelationshipModalOpen] = useState(false);
   const [createTreeModalOpen, setCreateTreeModalOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -55,6 +78,8 @@ function FamilyCanvasApp() {
   const reactFlow = useReactFlow();
   const reactFlowRef = useRef(reactFlow);
   reactFlowRef.current = reactFlow;
+
+  const canEdit = !isShareMode || shareAccessMode === 'EDIT';
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -86,15 +111,33 @@ function FamilyCanvasApp() {
     return data;
   }, []);
 
-  // Initial load
+  // Initial load (supports both workspace mode and /share/:token mode without login)
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
         setLoading(true);
-        const list = await loadTrees();
-        if (mounted && list.length > 0) {
-          await loadGraph(list[0].id, true);
+        if (shareToken) {
+          setApiShareToken(shareToken);
+          const shared = await api.getShareGraph(shareToken);
+          if (!mounted) return;
+          setShareAccessMode(shared.access_mode);
+          setActiveTreeId(shared.tree.id);
+          setGraph({
+            tree: shared.tree,
+            persons: shared.persons,
+            unions: shared.unions,
+            union_children: shared.union_children,
+          });
+          setTimeout(() => {
+            reactFlowRef.current.fitView({ padding: 0.2, duration: 400 });
+          }, 120);
+        } else {
+          setApiShareToken(null);
+          const list = await loadTrees();
+          if (mounted && list.length > 0) {
+            await loadGraph(list[0].id, true);
+          }
         }
       } catch (err) {
         if (mounted) {
@@ -107,9 +150,79 @@ function FamilyCanvasApp() {
     return () => {
       mounted = false;
     };
-  }, [loadTrees, loadGraph]);
+  }, [shareToken, loadTrees, loadGraph]);
 
-  // Reload graph when active tree changes
+  const handleRemoteGraphUpdate = useCallback(
+    async (actorName: string, action: string) => {
+      if (!activeTreeId) return;
+      try {
+        if (shareToken) {
+          const shared = await api.getShareGraph(shareToken);
+          setShareAccessMode(shared.access_mode);
+          setGraph({
+            tree: shared.tree,
+            persons: shared.persons,
+            unions: shared.unions,
+            union_children: shared.union_children,
+          });
+        } else {
+          await loadGraph(activeTreeId, false);
+        }
+        showToast(`${actorName} ${action}.`);
+      } catch {
+        // Ignore transient background sync error
+      }
+    },
+    [activeTreeId, shareToken, loadGraph, showToast],
+  );
+
+  const {
+    identity,
+    collaborators,
+    realtimeConnected,
+    updateGuestName,
+    broadcastGraphUpdate,
+  } = useRealtimeTree({
+    treeId: activeTreeId,
+    selectedPersonId,
+    enabled: !loading && !error && Boolean(graph),
+    onRemoteGraphUpdate: handleRemoteGraphUpdate,
+  });
+
+  // Lightweight fallback polling when collaborative mode is active (handles offline/local Docker or missed WS events)
+  useEffect(() => {
+    if (!activeTreeId || loading || error || !graph) return;
+    if (graph.tree.privacy !== 'LINK_EDIT' && !isShareMode) return;
+
+    const timer = setInterval(async () => {
+      try {
+        let nextGraph: GraphResponse;
+        if (shareToken) {
+          const latest = await api.getShareGraph(shareToken);
+          setShareAccessMode(latest.access_mode);
+          nextGraph = {
+            tree: latest.tree,
+            persons: latest.persons,
+            unions: latest.unions,
+            union_children: latest.union_children,
+          };
+        } else {
+          nextGraph = await api.getGraph(activeTreeId);
+        }
+        setGraph((prev) => {
+          if (prev && JSON.stringify(prev) === JSON.stringify(nextGraph)) {
+            return prev;
+          }
+          return nextGraph;
+        });
+      } catch {
+        // Ignore polling errors silently
+      }
+    }, 6000);
+
+    return () => clearInterval(timer);
+  }, [activeTreeId, loading, error, graph?.tree.privacy, isShareMode, shareToken]);
+
   const handleSelectTree = async (treeId: string) => {
     setActiveTreeId(treeId);
     setSelectedPersonId(null);
@@ -126,14 +239,25 @@ function FamilyCanvasApp() {
     }
   };
 
+  const collaboratorByPersonId = useMemo(() => {
+    const map = new Map<string, CollaboratorPresence>();
+    for (const c of collaborators) {
+      if (c.selectedPersonId && !map.has(c.selectedPersonId)) {
+        map.set(c.selectedPersonId, c);
+      }
+    }
+    return map;
+  }, [collaborators]);
+
   const { nodes, edges } = useMemo<{ nodes: AppFlowNode[]; edges: Edge[] }>(() => {
     if (!graph) return { nodes: [], edges: [] };
     return buildFamilyFlowLayout(graph, {
       focusPersonId,
       selectedPersonId,
       highlightedPersonIds,
+      collaboratorByPersonId,
     });
-  }, [graph, focusPersonId, selectedPersonId, highlightedPersonIds]);
+  }, [graph, focusPersonId, selectedPersonId, highlightedPersonIds, collaboratorByPersonId]);
 
   const selectedPerson = useMemo(
     () => graph?.persons.find((p) => p.id === selectedPersonId) ?? null,
@@ -171,10 +295,12 @@ function FamilyCanvasApp() {
   );
 
   const handleMutated = useCallback(
-    async (nextSelectedPersonId?: string) => {
+    async (nextSelectedPersonId?: string, actionLabel = 'memperbarui bagan') => {
       if (!activeTreeId) return;
       await loadGraph(activeTreeId, true);
-      await loadTrees(activeTreeId);
+      if (!isShareMode) {
+        await loadTrees(activeTreeId);
+      }
       if (nextSelectedPersonId) {
         setSelectedPersonId(nextSelectedPersonId);
         setDrawerMode('DETAIL');
@@ -182,16 +308,17 @@ function FamilyCanvasApp() {
       } else {
         setSelectedPersonId(null);
       }
+      broadcastGraphUpdate(actionLabel);
       showToast('Bagan silsilah diperbarui dan ditata ulang.');
     },
-    [activeTreeId, loadGraph, loadTrees, showToast],
+    [activeTreeId, isShareMode, loadGraph, loadTrees, broadcastGraphUpdate, showToast],
   );
 
   const handleExportPng = async () => {
     if (!canvasWrapperRef.current || !activeTree) return;
     setIsExporting(true);
     try {
-      await reactFlow.fitView({ padding: 0.15, duration: 200 });
+      await reactFlowRef.current.fitView({ padding: 0.15, duration: 200 });
       await new Promise((r) => setTimeout(r, 250));
 
       const dataUrl = await toPng(canvasWrapperRef.current, {
@@ -227,21 +354,27 @@ function FamilyCanvasApp() {
     }
   };
 
-  const handleTogglePrivacy = async () => {
-    if (!activeTree) return;
-    const nextPrivacy = activeTree.privacy === 'LINK_ONLY' ? 'PRIVATE' : 'LINK_ONLY';
-    try {
-      await api.updateTree(activeTree.id, { privacy: nextPrivacy });
-      await loadGraph(activeTree.id, false);
-      await loadTrees(activeTree.id);
-      showToast(
-        nextPrivacy === 'LINK_ONLY'
-          ? 'Privasi diubah ke Link-Only (read-only).'
-          : 'Privasi diubah ke Private.',
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal mengubah privasi.');
-    }
+  const handleChangePrivacy = async (nextPrivacy: TreePrivacy) => {
+    if (!activeTree || isShareMode) return;
+    await api.updateTree(activeTree.id, { privacy: nextPrivacy });
+    await loadGraph(activeTree.id, false);
+    await loadTrees(activeTree.id);
+    broadcastGraphUpdate('mengubah pengaturan akses link');
+    showToast(
+      nextPrivacy === 'LINK_EDIT'
+        ? 'Link aktif: siapa saja bisa edit bersama tanpa login.'
+        : nextPrivacy === 'LINK_ONLY'
+          ? 'Link aktif: mode Lihat Saja (Read-Only).'
+          : 'Pohon diubah ke Private.',
+    );
+  };
+
+  const handleRotateShareToken = async () => {
+    if (!activeTree || isShareMode) return;
+    await api.rotateShareToken(activeTree.id);
+    await loadGraph(activeTree.id, false);
+    await loadTrees(activeTree.id);
+    showToast('Tautan berbagi direset. Link lama sudah tidak berlaku.');
   };
 
   return (
@@ -250,13 +383,20 @@ function FamilyCanvasApp() {
         trees={trees}
         activeTree={activeTree}
         persons={graph?.persons ?? []}
+        isShareMode={isShareMode}
+        canEdit={canEdit}
+        collaborators={collaborators}
+        guestName={identity.name}
+        guestColor={identity.color}
+        realtimeConnected={realtimeConnected}
+        onUpdateGuestName={updateGuestName}
         onSelectTree={handleSelectTree}
         onOpenCreateTree={() => setCreateTreeModalOpen(true)}
         onSelectSearchResult={panToPerson}
         onOpenRelationshipModal={() => setRelationshipModalOpen(true)}
         onExportPng={handleExportPng}
         isExporting={isExporting}
-        onTogglePrivacy={handleTogglePrivacy}
+        onOpenShareModal={() => setShareModalOpen(true)}
       />
 
       <div className="relative flex flex-1 overflow-hidden">
@@ -269,19 +409,33 @@ function FamilyCanvasApp() {
             </div>
           ) : error ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-              <p className="text-sm font-semibold text-rose-600">{error}</p>
-              <button
-                type="button"
-                onClick={() => activeTreeId && loadGraph(activeTreeId, true)}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white"
-              >
-                Coba Lagi
-              </button>
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-rose-100 text-rose-600">
+                <Lock className="h-5 w-5" />
+              </div>
+              <p className="max-w-md text-sm font-semibold text-rose-600">{error}</p>
+              {isShareMode ? (
+                <a
+                  href="/"
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  Buka Workspace Utama
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => activeTreeId && loadGraph(activeTreeId, true)}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white"
+                >
+                  Coba Lagi
+                </button>
+              )}
             </div>
           ) : !graph || graph.persons.length === 0 ? (
             <EmptyTreeState
               treeName={activeTree?.name ?? 'Pohon Keluarga'}
+              readOnly={!canEdit}
               onStartAddRoot={() => {
+                if (!canEdit) return;
                 setSelectedPersonId(null);
                 setDrawerMode('ADD_ROOT');
                 setDrawerOpen(true);
@@ -346,24 +500,26 @@ function FamilyCanvasApp() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => reactFlow.fitView({ padding: 0.2, duration: 400 })}
+                    onClick={() => reactFlowRef.current.fitView({ padding: 0.2, duration: 400 })}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-md transition hover:bg-slate-50"
                   >
                     <Maximize2 className="h-3.5 w-3.5" />
                     Fit to Screen
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedPersonId(null);
-                      setDrawerMode('ADD_ROOT');
-                      setDrawerOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-md transition hover:bg-indigo-700"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Tambah Anggota
-                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPersonId(null);
+                        setDrawerMode('ADD_ROOT');
+                        setDrawerOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-md transition hover:bg-indigo-700"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Tambah Anggota
+                    </button>
+                  )}
                 </div>
               </Panel>
             </ReactFlow>
@@ -383,15 +539,19 @@ function FamilyCanvasApp() {
         {/* Right Side Drawer */}
         <PersonDrawer
           isOpen={drawerOpen}
-          mode={drawerMode}
+          mode={canEdit ? drawerMode : 'DETAIL'}
+          readOnly={!canEdit}
           selectedPerson={selectedPerson}
           graph={graph}
           focusPersonId={focusPersonId}
-          onClose={() => setDrawerOpen(false)}
+          onClose={() => {
+            setDrawerOpen(false);
+            setSelectedPersonId(null);
+          }}
           onChangeMode={setDrawerMode}
           onSetFocusPerson={(id) => {
             setFocusPersonId(id);
-            setTimeout(() => reactFlow.fitView({ padding: 0.2, duration: 400 }), 80);
+            setTimeout(() => reactFlowRef.current.fitView({ padding: 0.2, duration: 400 }), 80);
           }}
           onMutated={handleMutated}
         />
@@ -407,23 +567,37 @@ function FamilyCanvasApp() {
           onHighlightPath={(ids) => {
             setHighlightedPersonIds(new Set(ids));
             if (ids.length > 0) {
-              setTimeout(() => reactFlow.fitView({ padding: 0.2, duration: 400 }), 60);
+              setTimeout(() => reactFlowRef.current.fitView({ padding: 0.2, duration: 400 }), 60);
             }
           }}
         />
       )}
 
       {/* Create New Tree Modal */}
-      <CreateTreeModal
-        isOpen={createTreeModalOpen}
-        onClose={() => setCreateTreeModalOpen(false)}
-        onCreated={async (created) => {
-          setCreateTreeModalOpen(false);
-          await loadTrees(created.id);
-          await loadGraph(created.id, true);
-          showToast(`Pohon "${created.name}" berhasil dibuat.`);
-        }}
-      />
+      {!isShareMode && (
+        <CreateTreeModal
+          isOpen={createTreeModalOpen}
+          onClose={() => setCreateTreeModalOpen(false)}
+          onCreated={async (created) => {
+            setCreateTreeModalOpen(false);
+            await loadTrees(created.id);
+            await loadGraph(created.id, true);
+            showToast(`Pohon "${created.name}" berhasil dibuat.`);
+          }}
+        />
+      )}
+
+      {/* Share & Collaboration Modal */}
+      {activeTree && (
+        <ShareModal
+          isOpen={shareModalOpen}
+          tree={activeTree}
+          isShareMode={isShareMode}
+          onClose={() => setShareModalOpen(false)}
+          onChangePrivacy={handleChangePrivacy}
+          onRotateShareToken={handleRotateShareToken}
+        />
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 export type Gender = 'MALE' | 'FEMALE';
 export type UnionStatus = 'MARRIED' | 'DIVORCED' | 'WIDOWED' | 'UNKNOWN';
 export type ChildRelationType = 'BIOLOGICAL' | 'ADOPTED' | 'STEP';
-export type TreePrivacy = 'PRIVATE' | 'LINK_ONLY';
+export type TreePrivacy = 'PRIVATE' | 'LINK_ONLY' | 'LINK_EDIT';
 
 export interface FamilyTree {
   id: string;
@@ -9,6 +9,7 @@ export interface FamilyTree {
   description: string | null;
   owner_id: string;
   privacy: TreePrivacy;
+  share_token: string;
   is_discoverable: boolean;
   created_at: string;
   person_count?: number;
@@ -55,6 +56,17 @@ export interface GraphResponse {
   persons: Person[];
   unions: Union[];
   union_children: UnionChild[];
+}
+
+export interface ShareGraphResponse extends GraphResponse {
+  access_mode: 'VIEW' | 'EDIT';
+}
+
+export interface CollaboratorPresence {
+  clientId: string;
+  name: string;
+  color: string;
+  selectedPersonId: string | null;
 }
 
 export interface RelationshipResponse {

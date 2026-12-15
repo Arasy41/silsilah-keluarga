@@ -45,7 +45,7 @@ export async function createConfiguredApp() {
     origin: buildCorsOrigin(),
     credentials: true,
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-share-token'],
   });
   app.useGlobalPipes(
     new ValidationPipe({

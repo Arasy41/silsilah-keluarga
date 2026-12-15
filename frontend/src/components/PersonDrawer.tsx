@@ -5,6 +5,7 @@ import {
   Baby,
   CheckCircle2,
   Crosshair,
+  Eye,
   Heart,
   ShieldCheck,
   Trash2,
@@ -27,18 +28,20 @@ import { api, CreatePersonPayload, UpdatePersonPayload } from '../services/api';
 interface PersonDrawerProps {
   isOpen: boolean;
   mode: DrawerMode;
+  readOnly?: boolean;
   selectedPerson: Person | null;
   graph: GraphResponse | null;
   focusPersonId: string | null;
   onClose: () => void;
   onChangeMode: (mode: DrawerMode) => void;
   onSetFocusPerson: (personId: string | null) => void;
-  onMutated: (selectPersonId?: string) => Promise<void>;
+  onMutated: (selectPersonId?: string, actionLabel?: string) => Promise<void>;
 }
 
 export function PersonDrawer({
   isOpen,
   mode,
+  readOnly = false,
   selectedPerson,
   graph,
   focusPersonId,
@@ -183,7 +186,7 @@ export function PersonDrawer({
           ...(nikInput.trim() ? { nik: nikInput.trim() } : {}),
         };
         await api.updatePerson(selectedPerson.id, payload);
-        await onMutated(selectedPerson.id);
+        await onMutated(selectedPerson.id, `memperbarui data ${fullName.trim()}`);
       } else {
         const payload: CreatePersonPayload = {
           full_name: fullName.trim(),
@@ -214,7 +217,7 @@ export function PersonDrawer({
 
         const created = await api.createPerson(graph.tree.id, payload);
         onChangeMode('DETAIL');
-        await onMutated(created.id);
+        await onMutated(created.id, `menambahkan ${fullName.trim()}`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan data.');
@@ -243,7 +246,7 @@ export function PersonDrawer({
       await api.deletePerson(selectedPerson.id);
       setConfirmingDelete(false);
       onClose();
-      await onMutated();
+      await onMutated(undefined, `menghapus ${selectedPerson.full_name}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menghapus individu.');
     } finally {
@@ -255,7 +258,7 @@ export function PersonDrawer({
     setError(null);
     try {
       await api.updateUnion(unionId, { status: nextStatus });
-      await onMutated(selectedPerson?.id);
+      await onMutated(selectedPerson?.id, 'memperbarui status pernikahan');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memperbarui status pernikahan.');
     }
@@ -340,34 +343,41 @@ export function PersonDrawer({
             </div>
 
             {/* Quick-Add Buttons */}
-            <div>
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Tambah Relasi Cepat
-              </p>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => onChangeMode('ADD_PARENT')}
-                  className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-                >
-                  <Users className="h-4 w-4" />+ Orang Tua
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeMode('ADD_PARTNER')}
-                  className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
-                >
-                  <Heart className="h-4 w-4" />+ Pasangan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeMode('ADD_CHILD')}
-                  className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
-                >
-                  <Baby className="h-4 w-4" />+ Anak
-                </button>
+            {!readOnly ? (
+              <div>
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Tambah Relasi Cepat
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onChangeMode('ADD_PARENT')}
+                    className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                  >
+                    <Users className="h-4 w-4" />+ Orang Tua
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeMode('ADD_PARTNER')}
+                    className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
+                  >
+                    <Heart className="h-4 w-4" />+ Pasangan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeMode('ADD_CHILD')}
+                    className="flex flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
+                  >
+                    <Baby className="h-4 w-4" />+ Anak
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                <Eye className="h-4 w-4 shrink-0" />
+                Mode Lihat Saja (Link-Only) — perubahan data dinonaktifkan.
+              </div>
+            )}
 
             {/* Unions / Marriages Management */}
             {personUnions.length > 0 && (
@@ -395,19 +405,31 @@ export function PersonDrawer({
                             </p>
                           )}
                         </div>
-                        <select
-                          aria-label="Status Pernikahan"
-                          value={u.status}
-                          onChange={(e) =>
-                            handleUnionStatusChange(u.id, e.target.value as UnionStatus)
-                          }
-                          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
-                        >
-                          <option value="MARRIED">Menikah</option>
-                          <option value="DIVORCED">Cerai</option>
-                          <option value="WIDOWED">Ditinggal Wafat</option>
-                          <option value="UNKNOWN">Tidak Diketahui</option>
-                        </select>
+                        {readOnly ? (
+                          <span className="rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 border border-slate-200">
+                            {u.status === 'MARRIED'
+                              ? 'Menikah'
+                              : u.status === 'DIVORCED'
+                                ? 'Cerai'
+                                : u.status === 'WIDOWED'
+                                  ? 'Wafat'
+                                  : 'Tidak Diketahui'}
+                          </span>
+                        ) : (
+                          <select
+                            aria-label="Status Pernikahan"
+                            value={u.status}
+                            onChange={(e) =>
+                              handleUnionStatusChange(u.id, e.target.value as UnionStatus)
+                            }
+                            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
+                          >
+                            <option value="MARRIED">Menikah</option>
+                            <option value="DIVORCED">Cerai</option>
+                            <option value="WIDOWED">Ditinggal Wafat</option>
+                            <option value="UNKNOWN">Tidak Diketahui</option>
+                          </select>
+                        )}
                       </div>
                     );
                   })}
@@ -424,7 +446,48 @@ export function PersonDrawer({
           </div>
         )}
 
-        {/* Main Form (Edit or Quick-Add) */}
+        {/* Read-Only Biodata Summary OR Edit/Quick-Add Form */}
+        {readOnly && selectedPerson ? (
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Informasi Biodata
+            </p>
+            <dl className="space-y-2">
+              <div>
+                <dt className="text-[11px] text-slate-500">Nama Lengkap</dt>
+                <dd className="font-semibold text-slate-900">{selectedPerson.full_name}</dd>
+              </div>
+              {selectedPerson.nickname && (
+                <div>
+                  <dt className="text-[11px] text-slate-500">Nama Panggilan</dt>
+                  <dd className="font-semibold text-slate-900">{selectedPerson.nickname}</dd>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <dt className="text-[11px] text-slate-500">Tanggal Lahir</dt>
+                  <dd className="font-semibold text-slate-900">
+                    {selectedPerson.birth_date ?? '—'}
+                  </dd>
+                </div>
+                {!selectedPerson.is_alive && (
+                  <div>
+                    <dt className="text-[11px] text-slate-500">Tanggal Wafat</dt>
+                    <dd className="font-semibold text-slate-900">
+                      {selectedPerson.death_date ?? '—'}
+                    </dd>
+                  </div>
+                )}
+              </div>
+              {selectedPerson.notes && (
+                <div>
+                  <dt className="text-[11px] text-slate-500">Catatan</dt>
+                  <dd className="whitespace-pre-line text-slate-700">{selectedPerson.notes}</dd>
+                </div>
+              )}
+            </dl>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {mode === 'DETAIL' && (
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -670,9 +733,10 @@ export function PersonDrawer({
                 : 'Simpan & Tata Ulang Bagan'}
           </button>
         </form>
+        )}
 
-        {/* Delete Person Section (DETAIL mode only) */}
-        {mode === 'DETAIL' && selectedPerson && (
+        {/* Delete Person Section (DETAIL mode only, editable only) */}
+        {!readOnly && mode === 'DETAIL' && selectedPerson && (
           <div className="border-t border-slate-200 pt-4">
             {!confirmingDelete ? (
               <button

@@ -10,6 +10,7 @@ describe('SilsilahKu API Integration (e2e)', () => {
   let person2Id: string;
   let childId: string;
   let unionId: string;
+  let shareToken: string;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -58,7 +59,9 @@ describe('SilsilahKu API Integration (e2e)', () => {
 
     expect(res.body.id).toBeDefined();
     expect(res.body.name).toBe('Keluarga Uji Integrasi');
+    expect(res.body.share_token).toBeDefined();
     createdTreeId = res.body.id;
+    shareToken = res.body.share_token;
   });
 
   it('POST /api/trees/:treeId/persons creates person with NIK auto-fill & hashing without leaking raw NIK', async () => {
@@ -194,5 +197,70 @@ describe('SilsilahKu API Integration (e2e)', () => {
       .expect(200);
     expect(graphRes.body.persons).toHaveLength(2);
     expect(graphRes.body.union_children).toHaveLength(0);
+  });
+
+  it('Share token blocks PRIVATE, allows read-only on LINK_ONLY, and allows collaborative edit on LINK_EDIT', async () => {
+    // 1. PRIVATE blocks share lookup
+    await request(app.getHttpServer())
+      .get(`/api/trees/share/${shareToken}`)
+      .expect(403);
+
+    // 2. Switch to LINK_ONLY -> lookup succeeds with access_mode VIEW, writes blocked
+    await request(app.getHttpServer())
+      .patch(`/api/trees/${createdTreeId}`)
+      .send({ privacy: 'LINK_ONLY' })
+      .expect(200);
+
+    const viewShare = await request(app.getHttpServer())
+      .get(`/api/trees/share/${shareToken}`)
+      .expect(200);
+    expect(viewShare.body.access_mode).toBe('VIEW');
+
+    await request(app.getHttpServer())
+      .post(`/api/trees/${createdTreeId}/persons`)
+      .set('x-share-token', shareToken)
+      .send({ full_name: 'Guest Blocked', gender: 'MALE' })
+      .expect(403);
+
+    // 3. Switch to LINK_EDIT -> lookup succeeds with access_mode EDIT, guest can add/edit/delete without login
+    await request(app.getHttpServer())
+      .patch(`/api/trees/${createdTreeId}`)
+      .send({ privacy: 'LINK_EDIT' })
+      .expect(200);
+
+    const editShare = await request(app.getHttpServer())
+      .get(`/api/trees/share/${shareToken}`)
+      .expect(200);
+    expect(editShare.body.access_mode).toBe('EDIT');
+
+    const guestCreated = await request(app.getHttpServer())
+      .post(`/api/trees/${createdTreeId}/persons`)
+      .set('x-share-token', shareToken)
+      .send({ full_name: 'Kolaborator Tamu', gender: 'FEMALE' })
+      .expect(201);
+    expect(guestCreated.body.full_name).toBe('Kolaborator Tamu');
+
+    // Guest cannot change tree privacy via share token
+    await request(app.getHttpServer())
+      .patch(`/api/trees/${createdTreeId}`)
+      .set('x-share-token', shareToken)
+      .send({ privacy: 'PRIVATE' })
+      .expect(403);
+
+    // Guest can delete the person they added
+    await request(app.getHttpServer())
+      .delete(`/api/persons/${guestCreated.body.id}`)
+      .set('x-share-token', shareToken)
+      .expect(200);
+
+    // 4. Rotate share token invalidates old token
+    const rotated = await request(app.getHttpServer())
+      .post(`/api/trees/${createdTreeId}/rotate-share-token`)
+      .expect(201);
+    expect(rotated.body.share_token).not.toBe(shareToken);
+
+    await request(app.getHttpServer())
+      .get(`/api/trees/share/${shareToken}`)
+      .expect(404);
   });
 });

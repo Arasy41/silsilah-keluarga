@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -21,8 +22,9 @@ export class PersonsController {
   create(
     @Param('treeId', new ParseUUIDPipe()) treeId: string,
     @Body() dto: CreatePersonDto,
+    @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.personsService.create(treeId, dto);
+    return this.personsService.create(treeId, dto, shareToken);
   }
 
   // Must come before persons/:id to avoid UUID pipe matching "check-nik-match"
@@ -36,25 +38,35 @@ export class PersonsController {
   }
 
   @Get('persons/:id')
-  findOne(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.personsService.findOne(id);
+  findOne(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Headers('x-share-token') shareToken?: string,
+  ) {
+    return this.personsService.findOne(id, shareToken);
   }
 
   @Get('persons/:id/delete-impact')
-  getDeleteImpact(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.personsService.getDeleteImpact(id);
+  getDeleteImpact(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Headers('x-share-token') shareToken?: string,
+  ) {
+    return this.personsService.getDeleteImpact(id, shareToken);
   }
 
   @Patch('persons/:id')
   update(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdatePersonDto,
+    @Headers('x-share-token') shareToken?: string,
   ) {
-    return this.personsService.update(id, dto);
+    return this.personsService.update(id, dto, shareToken);
   }
 
   @Delete('persons/:id')
-  remove(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.personsService.remove(id);
+  remove(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Headers('x-share-token') shareToken?: string,
+  ) {
+    return this.personsService.remove(id, shareToken);
   }
 }

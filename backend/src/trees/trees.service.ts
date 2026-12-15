@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -7,6 +12,7 @@ import {
   serializeUnion,
   serializeUnionChild,
 } from '../common/serializers';
+import { assertShareAccess } from '../common/share-access';
 import { findRelationship } from '../utils/relationship.util';
 import { CreateTreeDto } from './dto/create-tree.dto';
 import { UpdateTreeDto } from './dto/update-tree.dto';
@@ -42,7 +48,38 @@ export class TreesService {
     return serializeTree(tree);
   }
 
-  async findOne(treeId: string) {
+  async findByShareToken(shareToken: string) {
+    const tree = await this.prisma.tree.findUnique({ where: { shareToken } });
+    if (!tree) {
+      throw new NotFoundException('Tautan silsilah tidak ditemukan atau sudah tidak berlaku.');
+    }
+    if (tree.privacy === 'PRIVATE') {
+      throw new ForbiddenException(
+        'Pohon keluarga ini bersifat Private. Minta pemilik untuk mengaktifkan Link-Only atau Edit Bersama.',
+      );
+    }
+
+    const graph = await this.getGraph(tree.id);
+    return {
+      ...graph,
+      access_mode: tree.privacy === 'LINK_EDIT' ? ('EDIT' as const) : ('VIEW' as const),
+    };
+  }
+
+  async rotateShareToken(treeId: string, shareToken?: string) {
+    if (shareToken?.trim()) {
+      throw new ForbiddenException('Hanya pemilik workspace yang dapat mereset tautan berbagi.');
+    }
+    await this.findOne(treeId);
+    const updated = await this.prisma.tree.update({
+      where: { id: treeId },
+      data: { shareToken: crypto.randomBytes(16).toString('hex') },
+    });
+    return serializeTree(updated);
+  }
+
+  async findOne(treeId: string, shareToken?: string) {
+    await assertShareAccess(this.prisma, shareToken, { treeId, requireWrite: false });
     const tree = await this.prisma.tree.findUnique({ where: { id: treeId } });
     if (!tree) {
       throw new NotFoundException(`Pohon keluarga dengan ID ${treeId} tidak ditemukan.`);
@@ -50,7 +87,12 @@ export class TreesService {
     return serializeTree(tree);
   }
 
-  async update(treeId: string, dto: UpdateTreeDto) {
+  async update(treeId: string, dto: UpdateTreeDto, shareToken?: string) {
+    if (shareToken?.trim()) {
+      throw new ForbiddenException(
+        'Hanya pemilik workspace yang dapat mengubah pengaturan atau privasi pohon.',
+      );
+    }
     await this.findOne(treeId);
     const updated = await this.prisma.tree.update({
       where: { id: treeId },
@@ -64,13 +106,17 @@ export class TreesService {
     return serializeTree(updated);
   }
 
-  async remove(treeId: string) {
+  async remove(treeId: string, shareToken?: string) {
+    if (shareToken?.trim()) {
+      throw new ForbiddenException('Hanya pemilik workspace yang dapat menghapus pohon keluarga.');
+    }
     await this.findOne(treeId);
     await this.prisma.tree.delete({ where: { id: treeId } });
     return { deleted: true, id: treeId };
   }
 
-  async getGraph(treeId: string) {
+  async getGraph(treeId: string, shareToken?: string) {
+    await assertShareAccess(this.prisma, shareToken, { treeId, requireWrite: false });
     const tree = await this.prisma.tree.findUnique({ where: { id: treeId } });
     if (!tree) {
       throw new NotFoundException(`Pohon keluarga dengan ID ${treeId} tidak ditemukan.`);
@@ -104,7 +150,8 @@ export class TreesService {
     };
   }
 
-  async getRelationship(treeId: string, personAId: string, personBId: string) {
+  async getRelationship(treeId: string, personAId: string, personBId: string, shareToken?: string) {
+    await assertShareAccess(this.prisma, shareToken, { treeId, requireWrite: false });
     if (!personAId || !personBId) {
       throw new BadRequestException('Parameter query personA dan personB wajib diisi.');
     }

@@ -7,6 +7,7 @@ import {
   NikMatchResponse,
   Person,
   RelationshipResponse,
+  ShareGraphResponse,
   TreePrivacy,
   Union,
   UnionStatus,
@@ -15,10 +16,17 @@ import {
 const rawApiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const API_BASE = rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`;
 
+let activeShareToken: string | null = null;
+
+export function setApiShareToken(token: string | null) {
+  activeShareToken = token;
+}
+
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     headers: {
       'Content-Type': 'application/json',
+      ...(activeShareToken ? { 'x-share-token': activeShareToken } : {}),
       ...(init?.headers ?? {}),
     },
     ...init,
@@ -110,6 +118,14 @@ export const api = {
     }),
 
   getGraph: (treeId: string) => apiRequest<GraphResponse>(`/trees/${treeId}/graph`),
+
+  getShareGraph: (shareToken: string) =>
+    apiRequest<ShareGraphResponse>(`/trees/share/${encodeURIComponent(shareToken)}`),
+
+  rotateShareToken: (treeId: string) =>
+    apiRequest<FamilyTree>(`/trees/${treeId}/rotate-share-token`, {
+      method: 'POST',
+    }),
 
   createPerson: (treeId: string, payload: CreatePersonPayload) =>
     apiRequest<Person>(`/trees/${treeId}/persons`, {

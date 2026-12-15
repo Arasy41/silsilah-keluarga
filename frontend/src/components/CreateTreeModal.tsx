@@ -104,8 +104,9 @@ export function CreateTreeModal({ isOpen, onClose, onCreated }: CreateTreeModalP
               onChange={(e) => setPrivacy(e.target.value as TreePrivacy)}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500"
             >
-              <option value="PRIVATE">Private (Hanya diundang)</option>
-              <option value="LINK_ONLY">Link-Only (Read-only via tautan)</option>
+              <option value="PRIVATE">Private (Hanya pemilik)</option>
+              <option value="LINK_ONLY">Link-Only (Lihat Saja tanpa login)</option>
+              <option value="LINK_EDIT">Link Edit Bersama (Figma-style tanpa login)</option>
             </select>
           </div>
 

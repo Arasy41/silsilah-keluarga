@@ -6,7 +6,7 @@ import type {
   RelType,
 } from 'relatives-tree/lib/types';
 import type { Edge } from '@xyflow/react';
-import { GraphResponse, Person, UnionStatus } from '../types/family';
+import { CollaboratorPresence, GraphResponse, Person, UnionStatus } from '../types/family';
 import { PersonFlowNode } from '../components/PersonNode';
 import { UnionFlowNode } from '../components/UnionNode';
 
@@ -22,6 +22,7 @@ export interface LayoutOptions {
   focusPersonId?: string | null;
   selectedPersonId?: string | null;
   highlightedPersonIds?: Set<string>;
+  collaboratorByPersonId?: Map<string, CollaboratorPresence>;
 }
 
 interface MutableRelNode {
@@ -257,6 +258,7 @@ export function buildFamilyFlowLayout(
         isSelected: options.selectedPersonId === person.id,
         isHighlighted: highlighted.has(person.id),
         isRootFocus: options.focusPersonId === person.id,
+        collaborator: options.collaboratorByPersonId?.get(person.id) ?? null,
       },
     });
   }

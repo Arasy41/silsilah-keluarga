@@ -30,6 +30,7 @@ enum ChildRelationType {
 enum TreePrivacy {
   PRIVATE
   LINK_ONLY
+  LINK_EDIT
 }
 
 model Tree {
@@ -38,6 +39,7 @@ model Tree {
   description    String?     @db.Text
   ownerId        String      @map("owner_id") @db.Uuid
   privacy        TreePrivacy @default(PRIVATE)
+  shareToken     String      @unique @default(dbgenerated("replace(gen_random_uuid()::text, '-', '')")) @map("share_token") @db.VarChar(64)
   isDiscoverable Boolean     @default(false) @map("is_discoverable")
   createdAt      DateTime    @default(now()) @map("created_at")
 
